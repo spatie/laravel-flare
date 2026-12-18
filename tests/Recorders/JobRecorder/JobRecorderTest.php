@@ -1,13 +1,21 @@
 <?php
 
+use Illuminate\Contracts\Queue\Job;
+use Illuminate\Queue\Events\JobInterrupted;
+use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Events\JobTimedOut;
+use Illuminate\Queue\Events\Looping;
 use Illuminate\Queue\Jobs\SyncJob;
+use Spatie\FlareClient\Enums\LifecycleStage;
 use Spatie\FlareClient\Enums\SpanEventType;
+use Spatie\FlareClient\Enums\SpanStatusCode;
 use Spatie\FlareClient\Enums\SpanType;
 use Spatie\FlareClient\Flare;
 use Spatie\FlareClient\FlareConfig;
 use Spatie\FlareClient\Sampling\SamplingRule as BaseSamplingRule;
 use Spatie\FlareClient\Support\Ids;
+use Spatie\FlareClient\Support\Lifecycle;
 use Spatie\FlareClient\Tests\Shared\FakeApi;
 use Spatie\FlareClient\Tests\Shared\FakeIds;
 use Spatie\LaravelFlare\Recorders\JobRecorder\JobRecorder;
@@ -113,3 +121,194 @@ it('lets a queue sampling rule decide per job instead of inheriting the dispatch
     'queue name' => fn () => SamplingRule::forQueueName('sync', 1.0),
     'queue connection' => fn () => SamplingRule::forQueueConnection('redis', 1.0),
 ]);
+
+it('ends the job span as a failure when the job times out', function () {
+    $flare = setupFlare(alwaysSampleTraces: true);
+
+    $flare->tracer->startTrace();
+
+    $job = fakeSyncJob();
+
+    $recorder = app(JobRecorder::class);
+    $recorder->recordProcessing(new JobProcessing('redis', $job));
+    $recorder->recordTimedOut(new JobTimedOut('redis', $job, 60));
+
+    $flare->tracer->endTrace();
+
+    $span = FakeApi::lastTrace()
+        ->expectSpanCount(1)
+        ->expectSpan(0)
+        ->expectType(SpanType::Job)
+        ->expectEnded()
+        ->expectAttribute('laravel.job.success', false)
+        ->expectAttribute('laravel.job.timed_out', true)
+        ->expectAttribute('laravel.job.timeout', 60)
+        ->expectAttribute('laravel.job.released', false)
+        ->expectAttribute('laravel.job.deleted', false);
+
+    expect($span->span['status']['code'])->toBe(SpanStatusCode::Error);
+    expect($span->span['status']['message'])->toBe('Job timed out after 60 seconds');
+})->skip(
+    fn () => (new ReflectionClass(JobTimedOut::class))->getConstructor()->getNumberOfParameters() < 3,
+    'The timeout was only added to JobTimedOut in Laravel 13',
+);
+
+it('reads a timeout the worker passes as a string', function () {
+    $flare = setupFlare(alwaysSampleTraces: true);
+
+    $flare->tracer->startTrace();
+
+    $job = fakeSyncJob();
+
+    $recorder = app(JobRecorder::class);
+    $recorder->recordProcessing(new JobProcessing('redis', $job));
+    $recorder->recordTimedOut(new JobTimedOut('redis', $job, '60'));
+
+    $flare->tracer->endTrace();
+
+    $span = FakeApi::lastTrace()
+        ->expectSpanCount(1)
+        ->expectSpan(0)
+        ->expectAttribute('laravel.job.timeout', 60);
+
+    expect($span->span['status']['message'])->toBe('Job timed out after 60 seconds');
+})->skip(
+    fn () => (new ReflectionClass(JobTimedOut::class))->getConstructor()->getNumberOfParameters() < 3,
+    'The timeout was only added to JobTimedOut in Laravel 13',
+);
+
+it('ends the job span as a failure when the job times out without a known timeout', function () {
+    $flare = setupFlare(alwaysSampleTraces: true);
+
+    $flare->tracer->startTrace();
+
+    $job = fakeSyncJob();
+
+    $recorder = app(JobRecorder::class);
+    $recorder->recordProcessing(new JobProcessing('redis', $job));
+    $recorder->recordTimedOut(new JobTimedOut('redis', $job));
+
+    $flare->tracer->endTrace();
+
+    $span = FakeApi::lastTrace()
+        ->expectSpanCount(1)
+        ->expectSpan(0)
+        ->expectAttribute('laravel.job.timed_out', true)
+        ->expectMissingAttribute('laravel.job.timeout');
+
+    expect($span->span['status']['code'])->toBe(SpanStatusCode::Error);
+    expect($span->span['status']['message'])->toBe('Job timed out');
+});
+
+it('flushes the subtask trace when the job times out', function () {
+    setupFlare(alwaysSampleTraces: true, isUsingSubtasks: true);
+
+    $job = fakeSyncJob();
+
+    $recorder = app(JobRecorder::class);
+    $recorder->recordProcessing(new JobProcessing('redis', $job));
+    $recorder->recordTimedOut(new JobTimedOut('redis', $job));
+
+    FakeApi::lastTrace()
+        ->expectSpanCount(1)
+        ->expectSpan(0)
+        ->expectType(SpanType::Job)
+        ->expectEnded()
+        ->expectAttribute('laravel.job.timed_out', true);
+});
+
+it('records a job interruption as a span event without ending the span', function () {
+    $flare = setupFlare(alwaysSampleTraces: true);
+
+    $flare->tracer->startTrace();
+
+    $job = fakeSyncJob();
+    $signal = 15;
+
+    $recorder = app(JobRecorder::class);
+    $recorder->recordProcessing(new JobProcessing('redis', $job));
+    $recorder->recordInterrupted(new JobInterrupted('redis', $job, $signal));
+    $recorder->recordProcessed(new JobProcessed('redis', $job));
+
+    $flare->tracer->endTrace();
+
+    FakeApi::lastTrace()
+        ->expectSpanCount(1)
+        ->expectSpan(0)
+        ->expectType(SpanType::Job)
+        ->expectEnded()
+        ->expectAttribute('laravel.job.success', true)
+        ->expectSpanEventCount(1)
+        ->expectSpanEvent(0)
+        ->expectName('Job interrupted')
+        ->expectType(SpanEventType::Custom)
+        ->expectAttribute('laravel.job.interrupted', true)
+        ->expectAttribute('laravel.job.signal', $signal);
+})->skip(
+    fn () => ! class_exists(JobInterrupted::class),
+    'JobInterrupted was only added in Laravel 13.31',
+);
+
+it('ignores a job interruption when no job span is open', function () {
+    $flare = setupFlare(alwaysSampleTraces: true);
+
+    $flare->tracer->startTrace();
+
+    expect(app(JobRecorder::class)->recordInterrupted(
+        new JobInterrupted('redis', fakeSyncJob(), 15)
+    ))->toBeNull();
+
+    $flare->tracer->endTrace();
+})->skip(
+    fn () => ! class_exists(JobInterrupted::class),
+    'JobInterrupted was only added in Laravel 13.31',
+);
+
+it('ends a leftover subtask before the worker reserves the next job', function () {
+    setupFlare(alwaysSampleTraces: true, isUsingSubtasks: true);
+
+    $job = fakeSyncJob();
+
+    $recorder = app(JobRecorder::class);
+    $recorder->recordProcessing(new JobProcessing('redis', $job));
+
+    expect(app(Lifecycle::class)->getStage())->toBe(LifecycleStage::Subtask);
+
+    event(new Looping('redis', 'default'));
+
+    expect(app(Lifecycle::class)->getStage())->toBe(LifecycleStage::Idle);
+
+    FakeApi::lastTrace()
+        ->expectSpanCount(1)
+        ->expectSpan(0)
+        ->expectType(SpanType::Job);
+
+    $recorder->recordProcessing(new JobProcessing('redis', $job));
+    $recorder->recordProcessed(new JobProcessed('redis', $job));
+
+    FakeApi::lastTrace()
+        ->expectSpanCount(1)
+        ->expectSpan(0)
+        ->expectType(SpanType::Job)
+        ->expectEnded()
+        ->expectAttribute('laravel.job.success', true);
+});
+
+it('does nothing on looping when no subtask is open', function () {
+    setupFlare(alwaysSampleTraces: true, isUsingSubtasks: true);
+
+    event(new Looping('redis', 'default'));
+
+    expect(app(Lifecycle::class)->getStage())->toBe(LifecycleStage::Idle);
+
+    FakeApi::assertTracesSent(0);
+});
+
+function fakeSyncJob(): Job
+{
+    return new SyncJob(app(), json_encode([
+        'displayName' => 'App\\Jobs\\SendNewsletter',
+        'job' => 'Illuminate\\Queue\\CallQueuedHandler@call',
+        'data' => ['commandName' => 'App\\Jobs\\SendNewsletter', 'command' => ''],
+    ]), 'redis', 'default');
+}

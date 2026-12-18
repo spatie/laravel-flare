@@ -3,6 +3,7 @@
 namespace Spatie\LaravelFlare;
 
 use BackedEnum;
+use Illuminate\Support\Arr;
 use Spatie\FlareClient\Api;
 use Spatie\FlareClient\Contracts\FlareCollectType;
 use Spatie\FlareClient\Enums\CollectType;
@@ -71,6 +72,10 @@ class FlareConfig extends BaseFlareConfig
             censorBodyFields: config('flare.censor.body_fields'),
             censorCookies: config('flare.censor.cookies', false),
             censorSession: config('flare.censor.session', false),
+            censorCookieNames: array_values(array_filter([
+                config('session.cookie'),
+                ...Arr::wrap(config('flare.censor.cookie_names', ['remember_*'])),
+            ])),
             report: config('flare.report'),
             reportErrorLevels: config('flare.report_error_levels'),
             overriddenGroupings: config('flare.overridden_groupings'),
@@ -168,6 +173,7 @@ class FlareConfig extends BaseFlareConfig
             CollectType::Views->value => [
                 'with_traces' => ViewRecorder::DEFAULT_WITH_TRACES,
                 'with_errors' => ViewRecorder::DEFAULT_WITH_ERRORS,
+                'max_items_with_errors' => ViewRecorder::DEFAULT_MAX_ITEMS_WITH_ERRORS,
             ],
             CollectType::Filesystem->value => [
                 'with_traces' => FilesystemRecorder::DEFAULT_WITH_TRACES,
