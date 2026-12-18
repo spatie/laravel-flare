@@ -29,15 +29,9 @@ class DatabaseConnectionRecorder extends BaseDatabaseConnectionRecorder
 
     public function recordConnection(ConnectionEstablished $event): void
     {
-        $connection = $event->connection;
-
-        if ($connection->transactionLevel() > 0) {
-            return;
-        }
-
-        $this->wrapPdoResolver($connection, 'Pdo', 'write');
-        $this->wrapPdoResolver($connection, 'ReadPdo', 'read');
-        $this->wrapPdoResolver($connection, 'DirectPdo', 'direct');
+        $this->wrapPdoResolver($event->connection, 'Pdo', 'write');
+        $this->wrapPdoResolver($event->connection, 'ReadPdo', 'read');
+        $this->wrapPdoResolver($event->connection, 'DirectPdo', 'direct');
     }
 
     protected function wrapPdoResolver(Connection $connection, string $accessor, string $role): void

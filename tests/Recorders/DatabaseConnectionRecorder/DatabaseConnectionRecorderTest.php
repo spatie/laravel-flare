@@ -43,6 +43,35 @@ it('traces lazy database connections once', function () {
         ->expectAttribute('laravel.db.connection_role', 'write');
 });
 
+it('traces the read and write connections separately', function () {
+    config()->set('database.connections.testing', [
+        'driver' => 'sqlite',
+        'database' => ':memory:',
+        'read' => ['database' => ':memory:'],
+        'write' => ['database' => ':memory:'],
+    ]);
+
+    $flare = setupFlare(alwaysSampleTraces: true);
+    $flare->tracer->startTrace();
+
+    DB::select('SELECT 42');
+    DB::statement('CREATE TABLE posts (id INTEGER)');
+
+    $flare->tracer->endTrace();
+
+    $trace = FakeApi::lastTrace()->expectSpanCount(4)->expectAllSpansClosed();
+
+    $trace->expectSpanCount(2, SpanType::DatabaseConnection);
+
+    $trace->expectSpan(0)
+        ->expectType(SpanType::DatabaseConnection)
+        ->expectAttribute('laravel.db.connection_role', 'read');
+
+    $trace->expectSpan(2)
+        ->expectType(SpanType::DatabaseConnection)
+        ->expectAttribute('laravel.db.connection_role', 'write');
+});
+
 it('closes failed connection attempts without recording the exception', function () {
     $flare = setupFlare(alwaysSampleTraces: true);
     $exception = new PDOException('secret connection credentials');
