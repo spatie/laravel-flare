@@ -81,7 +81,8 @@ it('dumps the logging and flare configuration when running with -vvv', function 
         ->expectsOutputToContain('Flare config')
         ->expectsOutputToContain('flare.php config')
         ->expectsOutputToContain('logging.php config')
-        ->expectsOutputToContain('<redacted>');
+        ->expectsOutputToContain('<redacted>')
+        ->assertOk();
 });
 
 it('does not dump the configuration without -vvv', function () {
@@ -91,5 +92,6 @@ it('does not dump the configuration without -vvv', function () {
     config()->set('logging.default', 'flare');
 
     $this->artisan('flare:test --logs')
-        ->doesntExpectOutputToContain('logging.php config');
+        ->doesntExpectOutputToContain('logging.php config')
+        ->assertOk();
 });
