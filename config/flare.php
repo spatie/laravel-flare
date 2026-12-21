@@ -184,6 +184,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Trust upstream sampling
+    |--------------------------------------------------------------------------
+    |
+    | When true, an incoming `traceparent` header decides whether a request
+    | is sampled. Set this to false when your app can be reached by callers
+    | you do not trust, so the sampler above makes the decision. The trace
+    | will still be continued. Queued jobs always follow the sampling
+    | decision of the request that dispatched them.
+    |
+    */
+
+    'trust_upstream_sampling' => env('FLARE_TRUST_UPSTREAM_SAMPLING', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | Trace limits
     |--------------------------------------------------------------------------
     |
