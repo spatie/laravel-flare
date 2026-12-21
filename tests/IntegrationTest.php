@@ -628,6 +628,7 @@ describe('Laravel integration', function () {
             ->expectAttribute('http.response.status_code', 200);
 
         $trace->expectSpan(SpanType::Query)
+            ->expectEnded()
             ->expectParentId($requestSpan)
             ->expectAttribute('db.system.name', 'sqlite')
             ->expectHasAttribute('db.namespace')
@@ -635,6 +636,27 @@ describe('Laravel integration', function () {
             ->expectAttribute('db.sql.bindings', [])
             ->expectAttribute('laravel.db.connection', 'sqlite');
     });
+
+    it('can trace the database connection of a request', function () {
+        $workspace = ExpectSentPayloads::get('/query');
+
+        $workspace->assertSent(traces: 1);
+
+        $trace = $workspace->lastTrace();
+
+        $requestSpan = $trace->expectSpan(SpanType::Request);
+
+        $trace->expectSpanCount(1, SpanType::DatabaseConnection)
+            ->expectSpan(SpanType::DatabaseConnection)
+            ->expectEnded()
+            ->expectParentId($requestSpan)
+            ->expectAttribute('db.system.name', 'sqlite')
+            ->expectAttribute('laravel.db.connection', 'sqlite')
+            ->expectAttribute('laravel.db.connection_role', 'write');
+    })->skip(
+        version_compare(InstalledVersions::getVersion('laravel/framework'), '12.0.0', '<'),
+        'Laravel 10 and 11 open the SQLite PDO before the connection recorder can wrap it'
+    );
 
     it('can handle a route with multiple queries', function () {
         $workspace = ExpectSentPayloads::get('/multiple-queries');
