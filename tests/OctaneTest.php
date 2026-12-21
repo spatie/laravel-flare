@@ -1,0 +1,58 @@
+<?php
+
+use Illuminate\Contracts\Debug\ExceptionHandler;
+use Laravel\Octane\Events\TaskReceived;
+use Laravel\Octane\Events\TaskTerminated;
+use Laravel\Octane\Events\WorkerErrorOccurred;
+use Spatie\FlareClient\Enums\LifecycleStage;
+use Spatie\FlareClient\Support\Lifecycle;
+use Spatie\FlareClient\Tests\Shared\FakeApi;
+
+beforeEach(function () {
+    app()->instance('octane', new stdClass());
+});
+
+it('sends a separate trace for each task', function () {
+    $flare = setupFlare(alwaysSampleTraces: true, isUsingSubtasks: true);
+
+    $runTask = function (string $name) use ($flare) {
+        $task = fn () => $flare->tracer->span($name, fn () => 'ok');
+
+        event(new TaskReceived(app(), app(), $task));
+        event(new TaskTerminated(app(), app(), $task, $task()));
+    };
+
+    $runTask('First task');
+
+    expect(app(Lifecycle::class)->getStage())->toBe(LifecycleStage::Idle);
+
+    FakeApi::assertTracesSent(1);
+    FakeApi::lastTrace()->expectSpanCount(1)->expectSpan(0)->expectName('First task');
+
+    $runTask('Second task');
+
+    FakeApi::assertTracesSent(2);
+    FakeApi::lastTrace()->expectSpanCount(1)->expectSpan(0)->expectName('Second task');
+});
+
+it('sends the report and trace of a task that throws', function () {
+    $flare = setupFlare(alwaysSampleTraces: true, isUsingSubtasks: true);
+
+    $task = fn () => $flare->tracer->span('Failing task', fn () => throw new Exception('Task failed'));
+
+    event(new TaskReceived(app(), app(), $task));
+
+    try {
+        $task();
+    } catch (Exception $exception) {
+        app(ExceptionHandler::class)->report($exception);
+
+        event(new WorkerErrorOccurred($exception, app()));
+    }
+
+    expect(app(Lifecycle::class)->getStage())->toBe(LifecycleStage::Idle);
+
+    FakeApi::assertSent(reports: 1, traces: 1);
+    FakeApi::lastReport()->expectMessage('Task failed');
+    FakeApi::lastTrace()->expectSpanCount(1)->expectSpan(0)->expectName('Failing task');
+});

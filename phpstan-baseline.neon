@@ -43,30 +43,6 @@ parameters:
 			path: src/FlareServiceProvider.php
 
 		-
-			message: '#^Class Laravel\\Octane\\Events\\RequestReceived not found\.$#'
-			identifier: class.notFound
-			count: 1
-			path: src/FlareServiceProvider.php
-
-		-
-			message: '#^Class Laravel\\Octane\\Events\\RequestTerminated not found\.$#'
-			identifier: class.notFound
-			count: 1
-			path: src/FlareServiceProvider.php
-
-		-
-			message: '#^Class Laravel\\Octane\\Events\\TaskReceived not found\.$#'
-			identifier: class.notFound
-			count: 1
-			path: src/FlareServiceProvider.php
-
-		-
-			message: '#^Class Laravel\\Octane\\Events\\TickReceived not found\.$#'
-			identifier: class.notFound
-			count: 1
-			path: src/FlareServiceProvider.php
-
-		-
 			message: '#^Parameter \$registerRecorderAndMiddlewaresCallback of class Spatie\\FlareClient\\FlareProvider constructor expects \(Closure\(Illuminate\\Contracts\\Container\\Container\|Spatie\\FlareClient\\Support\\Container, class\-string\<Spatie\\FlareClient\\Contracts\\Recorders\\Recorder\>, array\)\: void\)\|null, \(Closure\(Illuminate\\Contracts\\Container\\Container, class\-string\<Spatie\\FlareClient\\Contracts\\Recorders\\Recorder\>, array\)\: void\)\|null given\.$#'
 			identifier: argument.type
 			count: 1

@@ -16,7 +16,8 @@ use Illuminate\View\ViewException;
 use Laravel\Octane\Events\RequestReceived;
 use Laravel\Octane\Events\RequestTerminated;
 use Laravel\Octane\Events\TaskReceived;
-use Laravel\Octane\Events\TickReceived;
+use Laravel\Octane\Events\TaskTerminated;
+use Laravel\Octane\Events\WorkerErrorOccurred;
 use Monolog\Handler\NullHandler;
 use Monolog\Logger;
 use Spatie\FlareClient\Contracts\Recorders\Recorder;
@@ -303,7 +304,11 @@ class FlareServiceProvider extends ServiceProvider
             $this->getFlare()->lifecycle->startSubtask();
         });
 
-        app('events')->listen(TickReceived::class, function () {
+        app('events')->listen(TaskTerminated::class, function () {
+            $this->getFlare()->lifecycle->endSubtask();
+        });
+
+        app('events')->listen(WorkerErrorOccurred::class, function () {
             $this->getFlare()->lifecycle->endSubtask();
         });
     }
