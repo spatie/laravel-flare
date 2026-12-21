@@ -35,3 +35,10 @@ it('ignores invalid cookie names in the config', function () {
         'my_app_session',
     ]);
 });
+
+it('can stop trusting the upstream sampling decision', function () {
+    config()->set('flare', require __DIR__.'/../config/flare.php');
+    config()->set('flare.trust_upstream_sampling', false);
+
+    expect(FlareConfig::fromLaravelConfig()->trustUpstreamSampling)->toBeFalse();
+});

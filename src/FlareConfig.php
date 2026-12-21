@@ -87,6 +87,7 @@ class FlareConfig extends BaseFlareConfig
             senderConfig: config('flare.sender.config', []),
             sampler: config('flare.sampler.class'),
             samplerConfig: $samplerConfig,
+            trustUpstreamSampling: config('flare.trust_upstream_sampling', true),
         );
 
         $config->enableShareButton = config('flare.enable_share_button', true);
