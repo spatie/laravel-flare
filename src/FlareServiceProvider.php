@@ -64,7 +64,7 @@ class FlareServiceProvider extends ServiceProvider
     protected int $registeredTimeUnixNano;
 
     /**
-     * @param Closure(\Spatie\FlareClient\Support\Container|IlluminateContainer, class-string<Recorder>, array):void|null $registerRecorderAndMiddlewaresCallback
+     * @param Closure(Container, class-string<Recorder>, array):void|null $registerRecorderAndMiddlewaresCallback
      * @param class-string<\Spatie\FlareClient\Support\CollectsResolver>|null $collectsResolver
      * @param Closure():bool|null $isUsingSubtasksClosure
      * @param Closure(Span):bool|null $gracefulSpanEnderClosure

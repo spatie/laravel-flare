@@ -152,7 +152,7 @@ it('can trace a nested command which will be added to the same trace', function 
         ->expectAttribute('flare.entry_point.handler.type', 'laravel_command')
         ->expectAttribute('flare.entry_point.handler.identifier', 'flare:test-command')
         ->expectAttribute('process.command', 'flare:test-command')
-        ->expectAttribute('process.command_args', ['nested-argument', "flare:test-command", '--option=nested', '--boolean-option'])
+        ->expectAttribute('process.command_args', ['flare:test-command', 'nested-argument', '--option=nested', '--boolean-option'])
         ->expectAttribute('process.exit_code', 0)
         ->expectHasAttribute('flare.peak_memory_usage');
 });
