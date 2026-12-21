@@ -93,13 +93,10 @@ it('preserves per-component updates for multi-component requests', function () {
             'data' => ['count' => 1],
             'memo' => ['name' => 'component-a'],
         ]),
-        'updates' => [
-            [
-                'type' => 'callMethod',
-                'payload' => ['id' => 'a-id', 'method' => 'increment', 'params' => []],
-            ],
+        'updates' => [],
+        'calls' => [
+            ['method' => 'increment', 'params' => []],
         ],
-        'calls' => [],
     ];
 
     $componentB = [
@@ -108,10 +105,7 @@ it('preserves per-component updates for multi-component requests', function () {
             'memo' => ['name' => 'component-b'],
         ]),
         'updates' => [
-            [
-                'type' => 'syncInput',
-                'payload' => ['id' => 'b-id', 'name' => 'title', 'value' => 'world'],
-            ],
+            'title' => 'world',
         ],
         'calls' => [],
     ];
@@ -131,12 +125,11 @@ it('preserves per-component updates for multi-component requests', function () {
     expect($components)->toHaveCount(2);
 
     expect($components[0]['memo']['name'])->toBe('component-a');
-    expect($components[0]['updates'])->toHaveCount(1);
-    expect($components[0]['updates'][0]['payload'])->toEqual(['method' => 'increment', 'params' => []]);
+    expect($components[0]['updates'])->toBe([]);
+    expect($components[0]['calls'])->toBe([['method' => 'increment', 'params' => []]]);
 
     expect($components[1]['memo']['name'])->toBe('component-b');
-    expect($components[1]['updates'])->toHaveCount(1);
-    expect($components[1]['updates'][0]['payload'])->toEqual(['name' => 'title', 'value' => 'world']);
+    expect($components[1]['updates'])->toBe(['title' => 'world']);
 });
 
 it('combines data into one payload', function () {
@@ -213,7 +206,7 @@ it('combines data into one payload', function () {
 });
 
 
-it('censors body fields in the component data', function () {
+it('censors body fields in the component data and updates', function () {
     $providedRequest = null;
 
     Route::post('livewire', function (Request $request) use (&$providedRequest) {
@@ -227,7 +220,10 @@ it('censors body fields in the component data', function () {
                     'data' => ['password' => 'secret-password', 'label' => 'Alerts'],
                     'memo' => ['name' => 'component-a'],
                 ]),
-                'updates' => [],
+                'updates' => [
+                    'form.password' => 'typed-password',
+                    'label' => 'Updated',
+                ],
                 'calls' => [],
             ],
         ],
@@ -242,6 +238,11 @@ it('censors body fields in the component data', function () {
     expect($attributes['livewire.components'][0]['data'])->toBe([
         'password' => '<CENSORED:string>',
         'label' => 'Alerts',
+    ]);
+
+    expect($attributes['livewire.components'][0]['updates'])->toBe([
+        'form' => ['password' => '<CENSORED:string>'],
+        'label' => 'Updated',
     ]);
 });
 

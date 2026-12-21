@@ -69,6 +69,24 @@ it('censors livewire updates by their property path', function () {
     ]);
 });
 
+it('censors livewire snapshots when the browser sends no referer', function () {
+    $request = livewireUpdateRequest(
+        snapshotData: ['password' => 'secret-password'],
+    );
+
+    $request->headers->remove('referer');
+
+    $attributes = (new LaravelRequestAttributesProvider(
+        new Redactor(censorBodyFields: ['password']),
+        app(LivewireComponentFinder::class),
+        $request,
+    ))->toArray();
+
+    expect($attributes['http.request.body.contents']['components'][0]['snapshot']['data'])->toBe([
+        'password' => '<CENSORED:string>',
+    ]);
+});
+
 it('leaves snapshots untouched outside livewire requests', function () {
     $request = livewireUpdateRequest(
         snapshotData: ['password' => 'secret-password'],

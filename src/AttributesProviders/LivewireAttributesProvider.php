@@ -20,6 +20,33 @@ class LivewireAttributesProvider implements AttributesProvider
     ) {
     }
 
+    /**
+     * Livewire sends each snapshot as a JSON string and each update as a dotted path,
+     * neither of which the redactor can look into.
+     *
+     * @param array<int, mixed> $components
+     *
+     * @return array<int, mixed>
+     */
+    public static function expandComponents(array $components): array
+    {
+        foreach ($components as $index => $component) {
+            if (! is_array($component)) {
+                continue;
+            }
+
+            if (is_string($component['snapshot'] ?? null)) {
+                $components[$index]['snapshot'] = json_decode($component['snapshot'], true) ?? $component['snapshot'];
+            }
+
+            if (is_array($component['updates'] ?? null)) {
+                $components[$index]['updates'] = Arr::undot($component['updates']);
+            }
+        }
+
+        return $components;
+    }
+
     public function toArray(): array
     {
         $manager = $this->livewireComponentFinder->manager();
@@ -40,8 +67,8 @@ class LivewireAttributesProvider implements AttributesProvider
         if ($this->request->has('components')) {
             $data = [];
 
-            foreach ($this->request->input('components') as $component) {
-                $snapshot = json_decode($component['snapshot'], true);
+            foreach (self::expandComponents($this->request->input('components')) as $component) {
+                $snapshot = $component['snapshot'];
 
                 $class = $this->livewireComponentFinder->findClass($snapshot['memo']['name']);
 
@@ -53,7 +80,7 @@ class LivewireAttributesProvider implements AttributesProvider
                     'component_class' => $class ?? null,
                     'data' => $this->redactor->censorBody($snapshot['data'] ?? []),
                     'memo' => $snapshot['memo'],
-                    'updates' => $this->redactor->censorBody(Arr::undot($this->resolveUpdates($component['updates']))),
+                    'updates' => $this->redactor->censorBody($component['updates']),
                     'calls' => $component['calls'],
                 ];
             }
