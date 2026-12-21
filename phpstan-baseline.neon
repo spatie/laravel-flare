@@ -7,6 +7,12 @@ parameters:
 			path: src/AttributesProviders/LaravelJobAttributesProvider.php
 
 		-
+			message: '#^Dead catch \- Throwable is never thrown in the try block\.$#'
+			identifier: catch.neverThrown
+			count: 3
+			path: src/AttributesProviders/LaravelUserAttributesProvider.php
+
+		-
 			message: '#^Call to an undefined method Livewire\\LivewireManager\:\:getClass\(\)\.$#'
 			identifier: method.notFound
 			count: 1
@@ -61,32 +67,14 @@ parameters:
 			path: src/FlareServiceProvider.php
 
 		-
-			message: '#^Parameter \$registerRecorderAndMiddlewaresCallback of class Spatie\\FlareClient\\FlareProvider constructor expects \(Closure\(Illuminate\\Contracts\\Container\\Container\|Spatie\\FlareClient\\Support\\Container, class\-string\<Spatie\\FlareClient\\Contracts\\Recorders\\Recorder\>, array\)\: void\)\|null, \(Closure\(Spatie\\FlareClient\\Support\\Container\|Spatie\\LaravelFlare\\IlluminateContainer, class\-string\<Spatie\\FlareClient\\Contracts\\Recorders\\Recorder\>, array\)\: void\)\|null given\.$#'
+			message: '#^Parameter \$registerRecorderAndMiddlewaresCallback of class Spatie\\FlareClient\\FlareProvider constructor expects \(Closure\(Illuminate\\Contracts\\Container\\Container\|Spatie\\FlareClient\\Support\\Container, class\-string\<Spatie\\FlareClient\\Contracts\\Recorders\\Recorder\>, array\)\: void\)\|null, \(Closure\(Illuminate\\Contracts\\Container\\Container, class\-string\<Spatie\\FlareClient\\Contracts\\Recorders\\Recorder\>, array\)\: void\)\|null given\.$#'
 			identifier: argument.type
-			count: 1
-			path: src/FlareServiceProvider.php
-
-		-
-			message: '#^Parameter \$registerRecorderAndMiddlewaresCallback of method Spatie\\LaravelFlare\\FlareServiceProvider\:\:__construct\(\) has invalid type Spatie\\LaravelFlare\\IlluminateContainer\.$#'
-			identifier: class.notFound
 			count: 1
 			path: src/FlareServiceProvider.php
 
 		-
 			message: '#^Parameter \$traceparent of method Spatie\\FlareClient\\Support\\Lifecycle\:\:start\(\) expects string\|null, array\|string\|null given\.$#'
 			identifier: argument.type
-			count: 1
-			path: src/FlareServiceProvider.php
-
-		-
-			message: '#^Property Spatie\\LaravelFlare\\FlareServiceProvider\:\:\$registerRecorderAndMiddlewaresCallback \(\(Closure\(Spatie\\FlareClient\\Support\\Container\|Spatie\\LaravelFlare\\IlluminateContainer, class\-string\<Spatie\\FlareClient\\Contracts\\Recorders\\Recorder\>, array\)\: void\)\|null\) does not accept \(Closure\(Illuminate\\Contracts\\Container\\Container, string, array\)\: void\)\|\(Closure\(Spatie\\FlareClient\\Support\\Container\|Spatie\\LaravelFlare\\IlluminateContainer, class\-string\<Spatie\\FlareClient\\Contracts\\Recorders\\Recorder\>, array\)\: void\)\.$#'
-			identifier: assign.propertyType
-			count: 1
-			path: src/FlareServiceProvider.php
-
-		-
-			message: '#^Property Spatie\\LaravelFlare\\FlareServiceProvider\:\:\$registerRecorderAndMiddlewaresCallback has unknown class Spatie\\LaravelFlare\\IlluminateContainer as its type\.$#'
-			identifier: class.notFound
 			count: 1
 			path: src/FlareServiceProvider.php
 
