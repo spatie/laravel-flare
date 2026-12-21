@@ -195,7 +195,7 @@ return [
     |
     */
 
-    'trust_upstream_sampling' => env('FLARE_TRUST_UPSTREAM_SAMPLING', true),
+    'trust_upstream_sampling' => true,
 
     /*
     |--------------------------------------------------------------------------
