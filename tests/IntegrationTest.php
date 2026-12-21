@@ -19,6 +19,7 @@ use Spatie\LaravelFlare\Tests\TestClasses\ExpectSentPayloads;
 use Workbench\App\Http\Controllers\InvokableController;
 use Workbench\App\Http\Controllers\ResourceController;
 use Workbench\App\Jobs\BatchedJob;
+use Workbench\App\Jobs\ContextFailJob;
 use Workbench\App\Jobs\DeletedJob;
 use Workbench\App\Jobs\ExitingJob;
 use Workbench\App\Jobs\NestedJob;
@@ -973,9 +974,10 @@ describe('Laravel integration', function () {
             ->expectExceptionClass(Exception::class)
             ->expectMessage('Job failed')
             ->expectTrackingUuid($jobExceptionEvent->attributes()['exception.id'])
-            ->expectEventCount(1)
-            ->expectEvent(0)
-            ->expectType(SpanType::Job)
+            ->expectEventCount(5) // Same as the job trace
+            ->expectEventCount(3, SpanType::Query)
+            ->expectEventCount(1, SpanType::Transaction)
+            ->expectEvent(SpanType::Job)
             ->expectStart($jobSpan->span['startTimeUnixNano'])
             ->expectEnd($jobSpan->span['endTimeUnixNano'])
             ->expectAttribute('laravel.job.queue.connection_name', 'database')
@@ -988,6 +990,29 @@ describe('Laravel integration', function () {
             ->expectAttribute('laravel.job.success', false)
             ->expectHasAttribute('laravel.job.uuid')
             ->expectHasAttribute('flare.peak_memory_usage');
+    });
+
+    it('keeps the context and queries of a failed queued job in its report', function () {
+        $workspace = ExpectSentPayloads::get('/trigger-context-fail-job', waitUntilAllJobsAreProcessed: true);
+
+        $workspace->assertSent(reports: 1, traces: 2);
+
+        $report = $workspace->lastReport()
+            ->expectExceptionClass(Exception::class)
+            ->expectMessage('Job with context failed')
+            ->expectAttribute('context.custom', ['order_id' => 123])
+            ->expectEventCount(1, SpanType::Job);
+
+        $report->expectEvent(SpanType::Job)
+            ->expectAttribute('laravel.job.class', ContextFailJob::class)
+            ->expectAttribute('laravel.job.success', false);
+
+        $postQueries = array_filter(
+            $report->toArray()['events'],
+            fn (array $event) => str_contains($event['attributes']['db.query.text'] ?? '', 'from "posts"'),
+        );
+
+        expect($postQueries)->toHaveCount(1);
     });
 
     it('can handle a synchronous closure job', function () {

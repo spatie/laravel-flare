@@ -23,6 +23,7 @@ use Workbench\App\Http\Middleware\FailingBeforeMiddleware;
 use Workbench\App\Http\Requests\ValidationRequest;
 use Workbench\App\Jobs\AttemptTestJob;
 use Workbench\App\Jobs\BatchedJob;
+use Workbench\App\Jobs\ContextFailJob;
 use Workbench\App\Jobs\DeletedJob;
 use Workbench\App\Jobs\ExitingJob;
 use Workbench\App\Jobs\FailJob;
@@ -251,6 +252,12 @@ Route::get('trigger-attempts-job', function () {
 
 Route::get('trigger-ignored-job', function () {
     dispatch(new IgnoredJob());
+
+    return 'Dispatched';
+});
+
+Route::get('trigger-context-fail-job', function () {
+    dispatch(new ContextFailJob());
 
     return 'Dispatched';
 });

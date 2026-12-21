@@ -59,7 +59,7 @@ class JobRecorder extends BaseJobRecorder
         $this->dispatcher->listen(JobProcessed::class, [$this, 'recordProcessed']);
         $this->dispatcher->listen(JobExceptionOccurred::class, [$this, 'recordExceptionOccurred']);
         $this->dispatcher->listen(JobTimedOut::class, [$this, 'recordTimedOut']);
-        $this->dispatcher->listen(Looping::class, [$this, 'endLeftoverSubtask']);
+        $this->dispatcher->listen(Looping::class, [$this, 'prepareForNextJob']);
 
         if (class_exists(JobInterrupted::class)) {
             $this->dispatcher->listen(JobInterrupted::class, [$this, 'recordInterrupted']);
@@ -92,11 +92,16 @@ class JobRecorder extends BaseJobRecorder
 
     public function recordExceptionOccurred(JobExceptionOccurred $event): ?Span
     {
-        $span = $this->recordFailed($event->exception, [
-            'laravel.job.success' => false,
-            'laravel.job.released' => $event->job->isReleased(),
-            'laravel.job.deleted' => $event->job->isDeleted(),
-        ]);
+        // Laravel reports the job exception after this event, keep the recorded data for that report
+        $span = $this->recordFailed(
+            $event->exception,
+            [
+                'laravel.job.success' => false,
+                'laravel.job.released' => $event->job->isReleased(),
+                'laravel.job.deleted' => $event->job->isDeleted(),
+            ],
+            keepRecordersUntilNextSubtask: true,
+        );
 
         // dispatchAfterResponse runs in the main HTTP lifecycle (Terminating stage). When the
         // job throws, Laravel renders the error and never reaches `terminated()`, so we force it
@@ -175,19 +180,18 @@ class JobRecorder extends BaseJobRecorder
     }
 
     /**
-     * The worker dispatches Looping before it reserves the next job. When the lifecycle is still
-     * in the subtask stage at that point, the previous job ended without JobProcessed or
-     * JobExceptionOccurred, for example because deleting the failed job threw. The subtask is
-     * ended here so its trace and the reports queued since then are sent, and the next job
-     * starts with a clean recorder.
+     * Runs before the worker reserves the next job. Clears the data a failed job kept for its
+     * report, or ends a subtask that never received JobProcessed or JobExceptionOccurred.
      */
-    public function endLeftoverSubtask(): void
+    public function prepareForNextJob(): void
     {
         if (! $this->lifecycle->usesSubtasks) {
             return;
         }
 
         if ($this->lifecycle->getStage() !== LifecycleStage::Subtask) {
+            $this->lifecycle->flush();
+
             return;
         }
 
