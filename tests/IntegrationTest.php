@@ -271,8 +271,8 @@ describe('Laravel integration', function () {
         $workspace->lastReport()
             ->expectExceptionClass(Exception::class)
             ->expectMessage('Failing before middleware')
-            ->expectAttribute('http.request.headers', fn ($value) => expect($value)->toHaveKey('host', '127.0.0.1:8000'))
-            ->expectMissingAttribute('http.request.header.host');
+            ->expectAttribute('http.request.header.host', ['127.0.0.1:8000'])
+            ->expectMissingAttribute('http.request.headers');
     });
 
     it('can handle a route failing in after middleware', function () {
