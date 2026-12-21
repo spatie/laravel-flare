@@ -88,7 +88,11 @@
                     "PKSA-wc5q-4dzj-9kcd": "Laravel URL injection via unvalidated X-Forwarded-Prefix. Fixed in 12.76/13.46, not in 10/11. Ignored for the supported Laravel 10/11 test matrix.",
                     "PKSA-5dj2-fd25-jhbd": "Laravel memory exhaustion in validation message formatting. Fixed in 12.76/13.46, not in 10/11. Ignored for the supported Laravel 10/11 test matrix.",
                     "PKSA-3hwq-8887-7jyg": "Laravel TrustProxies accepts non-path X-Forwarded-Prefix values. Fixed in 12.76/13.46, not in 10/11. Ignored for the supported Laravel 10/11 test matrix.",
-                    "PKSA-t3j2-z489-s8s7": "Laravel operator injection in two-argument whereRelation(), wherePivot() and whereNot(). Fixed in 12.77/13.46, not in 10/11. Ignored for the supported Laravel 10/11 test matrix."
+                    "PKSA-t3j2-z489-s8s7": "Laravel operator injection in two-argument whereRelation(), wherePivot() and whereNot(). Fixed in 12.77/13.46, not in 10/11. Ignored for the supported Laravel 10/11 test matrix.",
+                    "PKSA-sqnj-v6c4-1jbt": "Octane Swoole static file handler serving files outside the public directory through symlinks. Fixed in 2.27.0, which needs Laravel 12.69+/13.30+. Ignored so the Laravel 10/11 test matrix can install Octane. The tests only use its event classes.",
+                    "PKSA-f8wp-d47j-vvfs": "Octane command injection in Swoole stopServer. Fixed in 2.19.1. Ignored so the Laravel 10/11 test matrix can install Octane. The tests only use its event classes.",
+                    "PKSA-9t7s-66fc-69pq": "Octane Swoole client headers spoofing REMOTE_ADDR, HTTPS and SERVER_PORT. Fixed in 2.25.0, which needs Laravel 12.69+/13.30+. Ignored so the Laravel 10/11 test matrix can install Octane. The tests only use its event classes.",
+                    "PKSA-qn1j-3x6d-sbv4": "Octane Swoole static file serving exposing sibling directories. Fixed in 2.25.0, which needs Laravel 12.69+/13.30+. Ignored so the Laravel 10/11 test matrix can install Octane. The tests only use its event classes."
                 }
             }
         }
