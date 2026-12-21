@@ -3,14 +3,20 @@
 namespace Spatie\LaravelFlare\AttributesProviders;
 
 use Illuminate\Http\Request as LaravelRequest;
+use Illuminate\Support\Arr;
 use Spatie\FlareClient\AttributesProviders\SymfonyRequestAttributesProvider;
 use Spatie\FlareClient\Support\Redactor;
 use Spatie\LaravelFlare\Support\LivewireComponentFinder;
+use Symfony\Component\HttpFoundation\InputBag;
+use Symfony\Component\HttpFoundation\ParameterBag;
 use Symfony\Component\HttpFoundation\Request;
 use Throwable;
 
 class LaravelRequestAttributesProvider extends SymfonyRequestAttributesProvider
 {
+    /** @var array<string, mixed>|null */
+    protected ?array $livewireInput = null;
+
     /** @param array<string> $ignoreLivewireComponents */
     public function __construct(
         Redactor $redactor,
@@ -38,7 +44,8 @@ class LaravelRequestAttributesProvider extends SymfonyRequestAttributesProvider
         try {
             $livewireAttributesProvider = new LivewireAttributesProvider(
                 livewireComponentFinder: $this->livewireComponentFinder,
-                request: $this->request,
+                input: $this->getInputBag()->all(),
+                redactor: $this->redactor,
                 ignoreLivewireComponents: $this->ignoreLivewireComponents,
             );
 
@@ -49,6 +56,41 @@ class LaravelRequestAttributesProvider extends SymfonyRequestAttributesProvider
         } catch (Throwable) {
             return $attributes;
         }
+    }
+
+    protected function getInputBag(): InputBag|ParameterBag
+    {
+        if (! $this->request->headers->has('x-livewire')) {
+            return parent::getInputBag();
+        }
+
+        if ($this->livewireInput !== null) {
+            return new InputBag($this->livewireInput);
+        }
+
+        $input = parent::getInputBag()->all();
+
+        if (! is_array($input['components'] ?? null)) {
+            return new InputBag($input);
+        }
+
+        foreach ($input['components'] as $index => $component) {
+            if (! is_array($component)) {
+                continue;
+            }
+
+            if (is_string($component['snapshot'] ?? null)) {
+                $input['components'][$index]['snapshot'] = json_decode($component['snapshot'], true) ?? $component['snapshot'];
+            }
+
+            if (is_array($component['updates'] ?? null)) {
+                $input['components'][$index]['updates'] = Arr::undot($component['updates']);
+            }
+        }
+
+        $this->livewireInput = $input;
+
+        return new InputBag($input);
     }
 
     protected function isRunningLiveWire(LaravelRequest $request): bool

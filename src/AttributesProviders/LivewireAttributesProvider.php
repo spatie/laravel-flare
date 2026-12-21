@@ -3,17 +3,21 @@
 namespace Spatie\LaravelFlare\AttributesProviders;
 
 use Exception;
-use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Spatie\FlareClient\Contracts\AttributesProvider;
+use Spatie\FlareClient\Support\Redactor;
 use Spatie\LaravelFlare\Support\LivewireComponentFinder;
 
 class LivewireAttributesProvider implements AttributesProvider
 {
-    /** @param array<string> $ignoreLivewireComponents */
+    /**
+     * @param array<string, mixed> $input
+     * @param array<string> $ignoreLivewireComponents
+     */
     public function __construct(
         protected LivewireComponentFinder $livewireComponentFinder,
-        protected Request $request,
+        protected array $input,
+        protected Redactor $redactor,
         protected array $ignoreLivewireComponents = [],
     ) {
     }
@@ -35,11 +39,11 @@ class LivewireAttributesProvider implements AttributesProvider
 
     protected function getLivewire(): array
     {
-        if ($this->request->has('components')) {
+        if (isset($this->input['components'])) {
             $data = [];
 
-            foreach ($this->request->input('components') as $component) {
-                $snapshot = json_decode($component['snapshot'], true);
+            foreach ($this->input['components'] as $component) {
+                $snapshot = $component['snapshot'];
 
                 $class = $this->livewireComponentFinder->findClass($snapshot['memo']['name']);
 
@@ -49,9 +53,9 @@ class LivewireAttributesProvider implements AttributesProvider
 
                 $data[] = [
                     'component_class' => $class ?? null,
-                    'data' => $snapshot['data'],
+                    'data' => $this->redactor->censorBody($snapshot['data'] ?? []),
                     'memo' => $snapshot['memo'],
-                    'updates' => $this->resolveUpdates($component['updates']),
+                    'updates' => $this->redactor->censorBody($component['updates']),
                     'calls' => $component['calls'],
                 ];
             }
@@ -59,8 +63,8 @@ class LivewireAttributesProvider implements AttributesProvider
             return $data;
         }
 
-        $componentId = $this->request->input('fingerprint.id');
-        $componentAlias = $this->request->input('fingerprint.name');
+        $componentId = Arr::get($this->input, 'fingerprint.id');
+        $componentAlias = Arr::get($this->input, 'fingerprint.name');
 
         if ($componentAlias === null) {
             return [];
@@ -72,15 +76,15 @@ class LivewireAttributesProvider implements AttributesProvider
             $componentClass = null;
         }
 
-        $updates = $this->request->input('updates') ?? [];
+        $updates = Arr::get($this->input, 'updates') ?? [];
 
         return [
             [
                 'component_class' => $componentClass,
                 'component_alias' => $componentAlias,
                 'component_id' => $componentId,
-                'data' => $this->resolveData(),
-                'updates' => $this->resolveUpdates($updates),
+                'data' => $this->redactor->censorBody($this->resolveData()),
+                'updates' => $this->redactor->censorBody($this->resolveUpdates($updates)),
             ],
         ];
     }
@@ -88,9 +92,9 @@ class LivewireAttributesProvider implements AttributesProvider
     /** @return array<string, mixed> */
     protected function resolveData(): array
     {
-        $data = $this->request->input('serverMemo.data') ?? [];
+        $data = Arr::get($this->input, 'serverMemo.data') ?? [];
 
-        $dataMeta = $this->request->input('serverMemo.dataMeta') ?? [];
+        $dataMeta = Arr::get($this->input, 'serverMemo.dataMeta') ?? [];
 
         foreach ($dataMeta['modelCollections'] ?? [] as $key => $value) {
             $data[$key] = array_merge($data[$key] ?? [], $value);
