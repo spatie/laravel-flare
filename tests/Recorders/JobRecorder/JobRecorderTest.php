@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Contracts\Queue\Job;
+use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobInterrupted;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
@@ -294,14 +295,29 @@ it('ends a leftover subtask before the worker reserves the next job', function (
         ->expectAttribute('laravel.job.success', true);
 });
 
-it('does nothing on looping when no subtask is open', function () {
-    setupFlare(alwaysSampleTraces: true, isUsingSubtasks: true);
+it('resets the recorders kept by a failed job before the worker reserves the next job', function () {
+    $flare = setupFlare(alwaysSampleTraces: true, isUsingSubtasks: true);
+
+    $job = fakeSyncJob();
+
+    $recorder = app(JobRecorder::class);
+    $recorder->recordProcessing(new JobProcessing('redis', $job));
+
+    $flare->context('order_id', 123);
+
+    $recorder->recordExceptionOccurred(new JobExceptionOccurred('redis', $job, new Exception('Job failed')));
+
+    $flare->report(new Exception('Job failed'));
+
+    FakeApi::lastReport()->expectAttribute('context.custom', ['order_id' => 123]);
 
     event(new Looping('redis', 'default'));
 
     expect(app(Lifecycle::class)->getStage())->toBe(LifecycleStage::Idle);
 
-    FakeApi::assertTracesSent(0);
+    $flare->report(new Exception('Lost the connection while reserving the next job'));
+
+    FakeApi::lastReport()->expectMissingAttribute('context.custom');
 });
 
 function fakeSyncJob(): Job
