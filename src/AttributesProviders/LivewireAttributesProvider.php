@@ -3,7 +3,6 @@
 namespace Spatie\LaravelFlare\AttributesProviders;
 
 use Exception;
-use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Spatie\FlareClient\Contracts\AttributesProvider;
 use Spatie\FlareClient\Support\Redactor;
@@ -11,40 +10,16 @@ use Spatie\LaravelFlare\Support\LivewireComponentFinder;
 
 class LivewireAttributesProvider implements AttributesProvider
 {
-    /** @param array<string> $ignoreLivewireComponents */
+    /**
+     * @param array<string, mixed> $input
+     * @param array<string> $ignoreLivewireComponents
+     */
     public function __construct(
         protected LivewireComponentFinder $livewireComponentFinder,
-        protected Request $request,
+        protected array $input,
         protected Redactor $redactor,
         protected array $ignoreLivewireComponents = [],
     ) {
-    }
-
-    /**
-     * Livewire sends each snapshot as a JSON string and each update as a dotted path,
-     * neither of which the redactor can look into.
-     *
-     * @param array<int, mixed> $components
-     *
-     * @return array<int, mixed>
-     */
-    public static function expandComponents(array $components): array
-    {
-        foreach ($components as $index => $component) {
-            if (! is_array($component)) {
-                continue;
-            }
-
-            if (is_string($component['snapshot'] ?? null)) {
-                $components[$index]['snapshot'] = json_decode($component['snapshot'], true) ?? $component['snapshot'];
-            }
-
-            if (is_array($component['updates'] ?? null)) {
-                $components[$index]['updates'] = Arr::undot($component['updates']);
-            }
-        }
-
-        return $components;
     }
 
     public function toArray(): array
@@ -64,10 +39,10 @@ class LivewireAttributesProvider implements AttributesProvider
 
     protected function getLivewire(): array
     {
-        if ($this->request->has('components')) {
+        if (isset($this->input['components'])) {
             $data = [];
 
-            foreach (self::expandComponents($this->request->input('components')) as $component) {
+            foreach ($this->input['components'] as $component) {
                 $snapshot = $component['snapshot'];
 
                 $class = $this->livewireComponentFinder->findClass($snapshot['memo']['name']);
@@ -88,8 +63,8 @@ class LivewireAttributesProvider implements AttributesProvider
             return $data;
         }
 
-        $componentId = $this->request->input('fingerprint.id');
-        $componentAlias = $this->request->input('fingerprint.name');
+        $componentId = Arr::get($this->input, 'fingerprint.id');
+        $componentAlias = Arr::get($this->input, 'fingerprint.name');
 
         if ($componentAlias === null) {
             return [];
@@ -101,7 +76,7 @@ class LivewireAttributesProvider implements AttributesProvider
             $componentClass = null;
         }
 
-        $updates = $this->request->input('updates') ?? [];
+        $updates = Arr::get($this->input, 'updates') ?? [];
 
         return [
             [
@@ -117,9 +92,9 @@ class LivewireAttributesProvider implements AttributesProvider
     /** @return array<string, mixed> */
     protected function resolveData(): array
     {
-        $data = $this->request->input('serverMemo.data') ?? [];
+        $data = Arr::get($this->input, 'serverMemo.data') ?? [];
 
-        $dataMeta = $this->request->input('serverMemo.dataMeta') ?? [];
+        $dataMeta = Arr::get($this->input, 'serverMemo.dataMeta') ?? [];
 
         foreach ($dataMeta['modelCollections'] ?? [] as $key => $value) {
             $data[$key] = array_merge($data[$key] ?? [], $value);
