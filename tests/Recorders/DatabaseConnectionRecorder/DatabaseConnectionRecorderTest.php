@@ -37,8 +37,8 @@ it('traces lazy database connections once', function () {
         ->expectSpan(SpanType::DatabaseConnection)
         ->expectName('Database connection')
         ->expectParentId($parent)
-        ->expectAttribute('db.system', 'sqlite')
-        ->expectAttribute('db.name', ':memory:')
+        ->expectAttribute('db.system.name', 'sqlite')
+        ->expectAttribute('db.namespace', ':memory:')
         ->expectAttribute('laravel.db.connection', 'testing')
         ->expectAttribute('laravel.db.connection_role', 'write');
 });

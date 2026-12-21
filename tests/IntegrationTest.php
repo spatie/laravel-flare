@@ -650,7 +650,7 @@ describe('Laravel integration', function () {
             ->expectSpan(SpanType::DatabaseConnection)
             ->expectEnded()
             ->expectParentId($requestSpan)
-            ->expectAttribute('db.system', 'sqlite')
+            ->expectAttribute('db.system.name', 'sqlite')
             ->expectAttribute('laravel.db.connection', 'sqlite')
             ->expectAttribute('laravel.db.connection_role', 'write');
     })->skip(
