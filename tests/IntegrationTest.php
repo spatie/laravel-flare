@@ -1394,7 +1394,6 @@ describe('Laravel integration', function () {
             ->expectSpan(SpanType::Job)
             ->expectAttribute('laravel.job.class', BatchedJob::class)
             ->expectAttribute('laravel.job.success', false)
-            ->expectHasAttribute('laravel.job.batch_id')
             ->expectSpanEventCount(1)
             ->expectSpanEvent(0)
             ->expectType(SpanEventType::Exception)
@@ -1406,14 +1405,16 @@ describe('Laravel integration', function () {
         $addingJobTrace->expectSpan(SpanType::Job)
             ->expectAttribute('laravel.job.class', BatchedJob::class)
             ->expectAttribute('laravel.job.success', true)
-            ->expectAttribute('laravel.job.properties', ['shouldFail' => false, 'shouldAddAnotherJob' => true]);
+            ->expectMissingAttribute('laravel.job.properties');
 
         $addingJobTrace->expectSpan(SpanType::QueueingJob)
             ->expectAttribute('laravel.job.class', BatchedJob::class);
 
         $workspace->lastReport()
             ->expectExceptionClass(Exception::class)
-            ->expectMessage('Batched job failed');
+            ->expectMessage('Batched job failed')
+            ->expectEvent(SpanType::Job)
+            ->expectHasAttribute('laravel.job.batch_id');
     });
 
     // Livewire

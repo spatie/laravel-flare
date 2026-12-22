@@ -10,7 +10,7 @@ use Spatie\FlareClient\Spans\Span;
 use Spatie\FlareClient\Support\BackTracer;
 use Spatie\FlareClient\Support\Ids;
 use Spatie\FlareClient\Tracer;
-use Spatie\LaravelFlare\AttributesProviders\LaravelQueuedJobAttributesProvider;
+use Spatie\LaravelFlare\AttributesProviders\LaravelJobPayloadAttributesProvider;
 use Spatie\LaravelFlare\Recorders\JobRecorder\JobRecorder;
 
 class QueueRecorder extends BaseQueueRecorder
@@ -44,7 +44,7 @@ class QueueRecorder extends BaseQueueRecorder
                 return $payload;
             }
 
-            $provider = new LaravelQueuedJobAttributesProvider(
+            $provider = new LaravelJobPayloadAttributesProvider(
                 $payload,
                 $connection,
                 $queue,

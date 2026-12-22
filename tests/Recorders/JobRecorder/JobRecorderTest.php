@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobInterrupted;
@@ -8,6 +9,7 @@ use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\JobTimedOut;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Queue\Jobs\SyncJob;
+use Illuminate\Support\Facades\Schema;
 use Spatie\FlareClient\Enums\LifecycleStage;
 use Spatie\FlareClient\Enums\SpanEventType;
 use Spatie\FlareClient\Enums\SpanStatusCode;
@@ -21,6 +23,8 @@ use Spatie\FlareClient\Tests\Shared\FakeApi;
 use Spatie\FlareClient\Tests\Shared\FakeIds;
 use Spatie\LaravelFlare\Recorders\JobRecorder\JobRecorder;
 use Spatie\LaravelFlare\Sampling\SamplingRule;
+use Spatie\LaravelFlare\Tests\stubs\Jobs\SerializesModelsJob;
+use Workbench\App\Models\Post;
 
 it('can trace jobs executions', function () {
     $flare = setupFlare(alwaysSampleTraces: true);
@@ -45,7 +49,6 @@ it('can trace jobs executions', function () {
         ->expectAttribute('laravel.job.queue.connection_name', 'sync')
         ->expectAttribute('laravel.job.queue.name', 'sync')
         ->expectAttribute('laravel.job.success', true)
-        ->expectAttribute('laravel.job.delete_when_missing_models', true)
         ->expectHasAttribute('flare.peak_memory_usage')
         ->expectSpanEventCount(0);
 });
@@ -351,6 +354,89 @@ it('resets the recorders kept by a failed job before the worker reserves the nex
     $flare->report(new Exception('Lost the connection while reserving the next job'));
 
     FakeApi::lastReport()->expectMissingAttribute('context.custom');
+});
+
+it('does not unserialize a traced job', function () {
+    config()->set('database.default', 'testing');
+    config()->set('database.connections.testing', [
+        'driver' => 'sqlite',
+        'database' => ':memory:',
+    ]);
+
+    Schema::create('posts', function ($table) {
+        $table->id();
+        $table->string('name');
+        $table->timestamps();
+    });
+
+    $job = new SyncJob(app(), json_encode([
+        'displayName' => SerializesModelsJob::class,
+        'job' => 'Illuminate\\Queue\\CallQueuedHandler@call',
+        'data' => [
+            'commandName' => SerializesModelsJob::class,
+            'command' => serialize(new SerializesModelsJob(Post::create(['name' => 'Flare']))),
+        ],
+    ]), 'redis', 'default');
+
+    setupFlare(alwaysSampleTraces: true, isUsingSubtasks: true);
+
+    $recorder = app(JobRecorder::class);
+    $recorder->recordProcessing(new JobProcessing('redis', $job));
+    $recorder->recordProcessed(new JobProcessed('redis', $job));
+
+    FakeApi::lastTrace()
+        ->expectSpanCount(1)
+        ->expectSpan(SpanType::Job)
+        ->expectAttribute('laravel.job.class', SerializesModelsJob::class)
+        ->expectMissingAttribute('laravel.job.properties');
+});
+
+it('adds the properties of a failed job to its report without recording the queries restoring its models', function () {
+    config()->set('database.default', 'testing');
+    config()->set('database.connections.testing', [
+        'driver' => 'sqlite',
+        'database' => ':memory:',
+    ]);
+
+    Schema::create('posts', function ($table) {
+        $table->id();
+        $table->string('name');
+        $table->timestamps();
+    });
+
+    $job = new SyncJob(app(), json_encode([
+        'displayName' => SerializesModelsJob::class,
+        'job' => 'Illuminate\\Queue\\CallQueuedHandler@call',
+        'data' => [
+            'commandName' => SerializesModelsJob::class,
+            'command' => serialize(new SerializesModelsJob(Post::create(['name' => 'Flare']))),
+        ],
+    ]), 'redis', 'default');
+
+    setupFlare(
+        fn (FlareConfig $config) => $config->collectQueries(),
+        alwaysSampleTraces: true,
+        isUsingSubtasks: true,
+    );
+
+    $exception = new Exception('Failed');
+
+    $recorder = app(JobRecorder::class);
+    $recorder->recordProcessing(new JobProcessing('redis', $job));
+    $recorder->recordExceptionOccurred(new JobExceptionOccurred('redis', $job, $exception));
+
+    app(ExceptionHandler::class)->report($exception);
+
+    FakeApi::lastTrace()
+        ->expectSpanCount(1)
+        ->expectSpan(SpanType::Job)
+        ->expectAttribute('laravel.job.success', false)
+        ->expectMissingAttribute('laravel.job.properties');
+
+    FakeApi::lastReport()
+        ->expectEventCount(0, SpanType::Query)
+        ->expectEvent(SpanType::Job)
+        ->expectAttribute('laravel.job.properties', ['subject' => 'id:1']);
 });
 
 function fakeSyncJob(): Job
