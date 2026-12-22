@@ -258,7 +258,7 @@ it('does not exclude a connection opened outside a query', function () {
     $flare->tracer->startTrace();
 
     DB::beginTransaction();
-    FakeTime::setCurrentTime(TimeHelper::milliseconds(6));
+    FakeTime::setCurrentTime(TimeHelper::milliseconds(100));
     DB::select('SELECT 42');
     DB::rollBack();
 
@@ -272,6 +272,6 @@ it('does not exclude a connection opened outside a query', function () {
         ->expectEnd(TimeHelper::milliseconds(5));
 
     $trace->expectSpan(SpanType::Query)
-        ->expectStart(TimeHelper::milliseconds(6) - TimeHelper::milliseconds($queryTimes[0]))
-        ->expectEnd(TimeHelper::milliseconds(6));
+        ->expectStart(TimeHelper::milliseconds(100) - TimeHelper::milliseconds($queryTimes[0]))
+        ->expectEnd(TimeHelper::milliseconds(100));
 });
