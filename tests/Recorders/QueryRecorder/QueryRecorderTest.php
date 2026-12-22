@@ -1,9 +1,13 @@
 <?php
 
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\SQLiteConnection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 use Spatie\FlareClient\Enums\SpanType;
 use Spatie\FlareClient\Tests\Shared\FakeApi;
+use Spatie\FlareClient\Tests\Shared\FakeTime;
 use Spatie\FlareClient\Time\TimeHelper;
 use Spatie\LaravelFlare\FlareConfig;
 
@@ -158,4 +162,116 @@ it('will always add origin attributes when no threshold is set', function () {
         'code.line.number',
         'code.function.name',
     ]);
+});
+
+it('excludes the connection time from the query that opened it', function () {
+    FakeTime::setup(0);
+
+    DB::purge('testing');
+
+    DB::extend('sqlite', fn (array $config) => (new SQLiteConnection(
+        function () {
+            FakeTime::setCurrentTime(TimeHelper::milliseconds(9));
+
+            return new PDO('sqlite::memory:');
+        },
+        ':memory:',
+        '',
+        $config,
+    ))->setReadPdo(function () {
+        FakeTime::setCurrentTime(TimeHelper::milliseconds(3));
+
+        return new PDO('sqlite::memory:');
+    }));
+
+    $flare = setupFlare(alwaysSampleTraces: true);
+    $flare->tracer->startTrace();
+
+    $connection = DB::connection();
+
+    $connection->getReadPdo();
+    FakeTime::setCurrentTime(TimeHelper::milliseconds(4));
+    event(new QueryExecuted('SELECT 42', [], 4.0, $connection));
+
+    $connection->getPdo();
+    FakeTime::setCurrentTime(TimeHelper::milliseconds(11));
+    event(new QueryExecuted('INSERT INTO posts VALUES (1)', [], 7.0, $connection));
+
+    FakeTime::setCurrentTime(TimeHelper::milliseconds(12));
+    event(new QueryExecuted('SELECT 17', [], 12.0, $connection));
+
+    $flare->tracer->endTrace();
+
+    $trace = FakeApi::lastTrace()->expectSpanCount(5);
+
+    $trace->expectSpan(0)
+        ->expectType(SpanType::DatabaseConnection)
+        ->expectAttribute('laravel.db.connection_role', 'read')
+        ->expectStart(0)
+        ->expectEnd(TimeHelper::milliseconds(3));
+
+    $trace->expectSpan(1)
+        ->expectName('Query - SELECT 42')
+        ->expectStart(TimeHelper::milliseconds(3))
+        ->expectEnd(TimeHelper::milliseconds(4));
+
+    $trace->expectSpan(2)
+        ->expectType(SpanType::DatabaseConnection)
+        ->expectAttribute('laravel.db.connection_role', 'write')
+        ->expectStart(TimeHelper::milliseconds(4))
+        ->expectEnd(TimeHelper::milliseconds(9));
+
+    $trace->expectSpan(3)
+        ->expectName('Query - INSERT INTO posts VALUES (1)')
+        ->expectStart(TimeHelper::milliseconds(9))
+        ->expectEnd(TimeHelper::milliseconds(11));
+
+    $trace->expectSpan(4)
+        ->expectName('Query - SELECT 17')
+        ->expectStart(0)
+        ->expectEnd(TimeHelper::milliseconds(12));
+});
+
+it('does not exclude a connection opened outside a query', function () {
+    FakeTime::setup(0);
+
+    DB::purge('testing');
+
+    DB::extend('sqlite', fn (array $config) => new SQLiteConnection(
+        function () {
+            FakeTime::setCurrentTime(TimeHelper::milliseconds(5));
+
+            return new PDO('sqlite::memory:');
+        },
+        ':memory:',
+        '',
+        $config,
+    ));
+
+    $queryTimes = [];
+
+    Event::listen(QueryExecuted::class, function (QueryExecuted $event) use (&$queryTimes) {
+        $queryTimes[] = $event->time;
+    });
+
+    $flare = setupFlare(alwaysSampleTraces: true);
+    $flare->tracer->startTrace();
+
+    DB::beginTransaction();
+    FakeTime::setCurrentTime(TimeHelper::milliseconds(6));
+    DB::select('SELECT 42');
+    DB::rollBack();
+
+    $flare->tracer->endTrace();
+
+    $trace = FakeApi::lastTrace()
+        ->expectSpanCount(1, SpanType::DatabaseConnection)
+        ->expectSpanCount(1, SpanType::Query);
+
+    $trace->expectSpan(SpanType::DatabaseConnection)
+        ->expectEnd(TimeHelper::milliseconds(5));
+
+    $trace->expectSpan(SpanType::Query)
+        ->expectStart(TimeHelper::milliseconds(6) - TimeHelper::milliseconds($queryTimes[0]))
+        ->expectEnd(TimeHelper::milliseconds(6));
 });
