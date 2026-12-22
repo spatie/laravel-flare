@@ -10,6 +10,7 @@ use Illuminate\Queue\Events\JobTimedOut;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Redis\Events\CommandExecuted;
+use Illuminate\Support\Facades\Schema;
 use Spatie\FlareClient\Enums\LifecycleStage;
 use Spatie\FlareClient\Enums\SpanEventType;
 use Spatie\FlareClient\Enums\SpanStatusCode;
@@ -24,6 +25,7 @@ use Spatie\FlareClient\Tests\Shared\FakeIds;
 use Spatie\LaravelFlare\Recorders\JobRecorder\JobRecorder;
 use Spatie\LaravelFlare\Sampling\SamplingRule;
 use Spatie\LaravelFlare\Tests\stubs\Jobs\SerializesModelsJob;
+use Workbench\App\Models\Post;
 
 it('can trace jobs executions', function () {
     $flare = setupFlare(alwaysSampleTraces: true);
@@ -356,7 +358,26 @@ it('keeps the job span as parent of spans recorded after the job reported a hand
 ]);
 
 it('does not unserialize a traced job', function () {
-    $job = serializesModelsSyncJob();
+    config()->set('database.default', 'testing');
+    config()->set('database.connections.testing', [
+        'driver' => 'sqlite',
+        'database' => ':memory:',
+    ]);
+
+    Schema::create('posts', function ($table) {
+        $table->id();
+        $table->string('name');
+        $table->timestamps();
+    });
+
+    $job = new SyncJob(app(), json_encode([
+        'displayName' => SerializesModelsJob::class,
+        'job' => 'Illuminate\\Queue\\CallQueuedHandler@call',
+        'data' => [
+            'commandName' => SerializesModelsJob::class,
+            'command' => serialize(new SerializesModelsJob(Post::create(['name' => 'Flare']))),
+        ],
+    ]), 'redis', 'default');
 
     setupFlare(alwaysSampleTraces: true, isUsingSubtasks: true);
 
@@ -372,7 +393,26 @@ it('does not unserialize a traced job', function () {
 });
 
 it('adds the properties of a failed job without tracing the queries restoring its models', function () {
-    $job = serializesModelsSyncJob();
+    config()->set('database.default', 'testing');
+    config()->set('database.connections.testing', [
+        'driver' => 'sqlite',
+        'database' => ':memory:',
+    ]);
+
+    Schema::create('posts', function ($table) {
+        $table->id();
+        $table->string('name');
+        $table->timestamps();
+    });
+
+    $job = new SyncJob(app(), json_encode([
+        'displayName' => SerializesModelsJob::class,
+        'job' => 'Illuminate\\Queue\\CallQueuedHandler@call',
+        'data' => [
+            'commandName' => SerializesModelsJob::class,
+            'command' => serialize(new SerializesModelsJob(Post::create(['name' => 'Flare']))),
+        ],
+    ]), 'redis', 'default');
 
     setupFlare(alwaysSampleTraces: true, isUsingSubtasks: true);
 
