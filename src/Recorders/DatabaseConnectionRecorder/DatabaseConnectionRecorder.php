@@ -10,9 +10,13 @@ use Spatie\FlareClient\Recorders\DatabaseConnectionRecorder\DatabaseConnectionRe
 use Spatie\FlareClient\Support\BackTracer;
 use Spatie\FlareClient\Tracer;
 use Throwable;
+use WeakMap;
 
 class DatabaseConnectionRecorder extends BaseDatabaseConnectionRecorder
 {
+    /** @var WeakMap<Connection, int> */
+    protected WeakMap $connectionEndTimes;
+
     public function __construct(
         Tracer $tracer,
         BackTracer $backTracer,
@@ -20,6 +24,8 @@ class DatabaseConnectionRecorder extends BaseDatabaseConnectionRecorder
         array $config,
     ) {
         parent::__construct($tracer, $backTracer, $config);
+
+        $this->connectionEndTimes = new WeakMap();
     }
 
     public function boot(): void
@@ -74,11 +80,34 @@ class DatabaseConnectionRecorder extends BaseDatabaseConnectionRecorder
                 throw $exception;
             }
 
-            if ($span !== null) {
-                $this->recordEnd();
+            if ($span === null) {
+                return $pdo;
+            }
+
+            $endedSpan = $this->recordEnd();
+
+            if ($endedSpan?->end !== null) {
+                $this->connectionEndTimes[$connection] = $endedSpan->end;
             }
 
             return $pdo;
         };
+    }
+
+    public function pullConnectionEndBetween(Connection $connection, int $start, int $end): ?int
+    {
+        $connectionEnd = $this->connectionEndTimes[$connection] ?? null;
+
+        unset($this->connectionEndTimes[$connection]);
+
+        if ($connectionEnd === null) {
+            return null;
+        }
+
+        if ($connectionEnd < $start || $connectionEnd > $end) {
+            return null;
+        }
+
+        return $connectionEnd;
     }
 }

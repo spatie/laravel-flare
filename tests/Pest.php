@@ -18,6 +18,7 @@ use Spatie\LaravelFlare\Tests\TestCase;
 uses(TestCase::class)->beforeEach(function () {
     FakeIds::reset();
     FakeApi::reset();
+    FakeTime::reset();
     AddJobInformation::clearLatestJobInfo();
 })->in(__DIR__);
 
