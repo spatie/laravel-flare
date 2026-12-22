@@ -336,7 +336,7 @@ it('keeps the job span as parent of spans recorded after the job reported a hand
 
     report(new Exception('Handled'));
 
-    event(new CommandExecuted('zrem', ['queues:default:reserved', 'payload'], 0.9, new class () {
+    event(new CommandExecuted('zrem', ['queues:default:reserved', 'payload'], 0.9, new class() {
         public function getName(): string
         {
             return 'default';
