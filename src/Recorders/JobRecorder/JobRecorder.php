@@ -96,10 +96,11 @@ class JobRecorder extends BaseJobRecorder
                 'laravel.job.success' => false,
                 'laravel.job.released' => $event->job->isReleased(),
                 'laravel.job.deleted' => $event->job->isDeleted(),
-                ...$this->resolveCommandAttributes($event->job),
             ],
             keepRecordersUntilNextSubtask: true,
         );
+
+        $span?->addAttributes($this->resolveCommandAttributes($event->job));
 
         // dispatchAfterResponse runs in the main HTTP lifecycle (Terminating stage). When the
         // job throws, Laravel renders the error and never reaches `terminated()`, so we force it

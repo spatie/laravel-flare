@@ -358,7 +358,7 @@ it('does not unserialize a traced job', function () {
         ->expectMissingAttribute('laravel.job.properties');
 });
 
-it('adds the properties of a failed job without tracing the queries restoring its models', function () {
+it('adds the properties of a failed job to its report without recording the queries restoring its models', function () {
     config()->set('database.default', 'testing');
     config()->set('database.connections.testing', [
         'driver' => 'sqlite',
@@ -380,7 +380,11 @@ it('adds the properties of a failed job without tracing the queries restoring it
         ],
     ]), 'redis', 'default');
 
-    setupFlare(alwaysSampleTraces: true, isUsingSubtasks: true);
+    setupFlare(
+        fn (FlareConfig $config) => $config->collectQueries(),
+        alwaysSampleTraces: true,
+        isUsingSubtasks: true,
+    );
 
     $exception = new Exception('Failed');
 
@@ -394,9 +398,10 @@ it('adds the properties of a failed job without tracing the queries restoring it
         ->expectSpanCount(1)
         ->expectSpan(SpanType::Job)
         ->expectAttribute('laravel.job.success', false)
-        ->expectAttribute('laravel.job.properties', ['subject' => 'id:1']);
+        ->expectMissingAttribute('laravel.job.properties');
 
     FakeApi::lastReport()
+        ->expectEventCount(0, SpanType::Query)
         ->expectEvent(SpanType::Job)
         ->expectAttribute('laravel.job.properties', ['subject' => 'id:1']);
 });

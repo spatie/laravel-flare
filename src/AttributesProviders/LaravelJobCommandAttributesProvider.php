@@ -3,7 +3,6 @@
 namespace Spatie\LaravelFlare\AttributesProviders;
 
 use Error;
-use Exception;
 use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Support\Str;
@@ -12,6 +11,7 @@ use ReflectionProperty;
 use RuntimeException;
 use Spatie\Backtrace\Arguments\ReduceArgumentPayloadAction;
 use Spatie\FlareClient\Contracts\AttributesProvider;
+use Throwable;
 
 class LaravelJobCommandAttributesProvider implements AttributesProvider
 {
@@ -42,7 +42,7 @@ class LaravelJobCommandAttributesProvider implements AttributesProvider
             }
 
             return $this->resolveCommandProperties($command, $this->maxChainedJobReportingDepth);
-        } catch (Exception) {
+        } catch (Throwable) {
             return [];
         }
     }
@@ -61,8 +61,8 @@ class LaravelJobCommandAttributesProvider implements AttributesProvider
 
         $attributes = [];
 
-        if ($jobProperties->get('after_commit') !== null) {
-            $attributes['laravel.job.after_commit'] = $jobProperties->get('after_commit');
+        if ($jobProperties->get('afterCommit') !== null) {
+            $attributes['laravel.job.after_commit'] = $jobProperties->get('afterCommit');
         }
 
         if ($jobProperties->get('delay') !== null) {
