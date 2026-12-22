@@ -13,6 +13,7 @@ use Spatie\FlareClient\Spans\Span;
 use Spatie\FlareClient\Support\BackTracer;
 use Spatie\FlareClient\Tracer;
 use Spatie\LaravelFlare\AttributesProviders\LaravelUserAttributesProvider;
+use Spatie\LaravelFlare\Enums\SpanType;
 
 class NotificationRecorder extends SpansRecorder
 {
@@ -42,7 +43,7 @@ class NotificationRecorder extends SpansRecorder
         return $this->startSpan(
             name: "Notification - {$event->notification->id}",
             attributes: fn () => [
-                'flare.span_type' => 'notification.sending',
+                'flare.span_type' => SpanType::Notification,
                 'notification.id' => $event->notification->id,
                 'notification.channel' => $event->channel,
                 'notification.type' => get_class($event->notification),

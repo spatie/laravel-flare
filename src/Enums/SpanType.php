@@ -8,6 +8,8 @@ enum SpanType: string implements FlareSpanType
 {
     case Response = 'laravel_response';
 
+    case Notification = 'php_notification';
+
     case LivewireComponent = 'laravel_livewire_component';
     case LivewireComponentMounting = 'laravel_livewire_component_mounting';
     case LivewireComponentPreMounting = 'laravel_livewire_component_premounting';
