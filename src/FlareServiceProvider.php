@@ -212,9 +212,11 @@ class FlareServiceProvider extends ServiceProvider
         $this->configureOctane();
         $this->registerViewExceptionMapper();
 
-        if ($this->provider->mode !== FlareMode::Disabled) {
-            $lifecycle = $this->app->get(Lifecycle::class);
+        $lifecycle = $this->provider->mode !== FlareMode::Disabled
+            ? $this->app->get(Lifecycle::class)
+            : null;
 
+        if ($lifecycle?->usesSubtasks === false) {
             $startTimeUnixNano = TimeHelper::phpMicroTime(
                 defined('LARAVEL_START') ? LARAVEL_START : $_SERVER['REQUEST_TIME_FLOAT']
             );
