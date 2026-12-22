@@ -1,6 +1,8 @@
 <?php
 
 use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Http\Request;
+use Laravel\Octane\Events\RequestReceived;
 use Laravel\Octane\Events\TaskReceived;
 use Laravel\Octane\Events\TaskTerminated;
 use Laravel\Octane\Events\WorkerErrorOccurred;
@@ -55,4 +57,17 @@ it('sends the report and trace of a task that throws', function () {
     FakeApi::assertSent(reports: 1, traces: 1);
     FakeApi::lastReport()->expectMessage('Task failed');
     FakeApi::lastTrace()->expectSpanCount(1)->expectSpan(0)->expectName('Failing task');
+});
+
+it('continues the incoming traceparent of a request', function () {
+    $flare = setupFlare(alwaysSampleTraces: true, isUsingSubtasks: true);
+
+    $request = Request::create('/');
+    $request->headers->set('traceparent', '00-1234567890abcdef1234567890abcdef-fedcba9876543210-01');
+
+    event(new RequestReceived(app(), app(), $request));
+
+    expect(app(Lifecycle::class)->getStage())->toBe(LifecycleStage::Subtask);
+    expect($flare->tracer->currentTraceId())->toBe('1234567890abcdef1234567890abcdef');
+    expect($flare->tracer->currentSpanId())->toBe('fedcba9876543210');
 });

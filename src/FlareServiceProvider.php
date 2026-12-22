@@ -292,8 +292,10 @@ class FlareServiceProvider extends ServiceProvider
             return;
         }
 
-        app('events')->listen(RequestReceived::class, function () {
-            $this->getFlare()->lifecycle->startSubtask();
+        app('events')->listen(RequestReceived::class, function (RequestReceived $event) {
+            $this->getFlare()->lifecycle->startSubtask(
+                traceparent: $event->request->headers->get('traceparent'),
+            );
         });
 
         app('events')->listen(RequestTerminated::class, function () {
