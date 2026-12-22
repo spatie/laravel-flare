@@ -2,6 +2,163 @@
 
 All notable changes to `laravel-flare` will be documented in this file
 
+## 3.7.0 - 2026-12-22
+
+Built on flare-client-php 3.7.1: more censoring (Livewire payloads, session and remember me cookies), lazy database connection tracing, new cache and job events, failed jobs that keep their data for the report, jobs that are no longer unserialized for tracing, and a round of Octane fixes.
+
+### Require flare-client-php 3.7 (#82, #91)
+
+This release requires `spatie/flare-client-php` `^3.7.1`. Version 3.7.0 renames span attributes to the current OpenTelemetry names (`db.statement` becomes `db.query.text`, span headers become one `http.request.header.<name>` attribute each). If you read these attributes yourself, check the [flare-client-php upgrade guide](https://github.com/spatie/flare-client-php/blob/main/UPGRADING.md#from-v36-to-v37).
+
+Version 3.7.1 keeps open spans running when a handled exception is reported. A job that caught an exception and called `report()` had its job span ended and marked as an error, so the spans recorded after it lost their parent. The job span now stays open.
+
+Thanks @rubenvanassche.
+
+### Censor body fields inside Livewire snapshots and updates (#79)
+
+A Livewire update request sends each component's state as a JSON string in `components.*.snapshot`, and the changed properties as dotted paths in `components.*.updates`. The `censor.body_fields` rules reached neither, so a component holding a password or an API token sent it to Flare in plain text. On Livewire requests, snapshots are now decoded and updates are expanded before censoring, so the regular rules reach both.
+
+The request body in Flare now shows the Livewire payload as structured data instead of the raw wire format. The opt in `livewire.components` attribute is censored too.
+
+Thanks @rubenvanassche and @mattiasgeniar.
+
+### Censor the session and remember me cookies (#76)
+
+Laravel decrypts cookies before Flare reads them, so every report contained the plain session id, and for remembered users also the remember token. Both are now censored by default with the new `censor.cookie_names` key:
+
+```php
+'censor' => [
+    'cookie_names' => [
+        'remember_*',
+    ],
+],
+```
+The session cookie is added from `config('session.cookie')`. Published config files without the new key fall back to `['remember_*']`, so existing apps get both cookies censored without a config change.
+
+Thanks @rubenvanassche.
+
+### Add a config key to stop trusting the upstream sampling decision (#83)
+
+An incoming `traceparent` header decides whether a request is sampled. Set the new key to `false` when outside callers you don't trust can reach the app:
+
+```php
+'trust_upstream_sampling' => false,
+```
+The configured sampler then makes the decision, while the trace id and parent are still continued. Queued jobs keep following the decision of the request that dispatched them. Published config files without the key keep the current behaviour.
+
+Thanks @rubenvanassche.
+
+### Trace lazy database connections (#73)
+
+Laravel opens a database connection on its first query, and that connect time was hidden. A "Database connection" span now covers the real connect, with `laravel.db.connection` and `laravel.db.connection_role` (`write`, `read` or `direct`). A failed connect ends the span with an error status, without recording credentials or the exception message. The recorder follows the query `with_traces` setting.
+
+Connections opened before the recorder booted are not traced. On Laravel 10 and 11 with SQLite foreign keys enabled, Laravel opens the connection too early to trace it. Tracing a reconnect needs Laravel 12.43 or newer.
+
+Thanks @AlexVanderbist.
+
+### Exclude the lazy connect time from the query that opened it (#89)
+
+Laravel times a query including the connect it triggers, so the first query on a connection was too slow by the connect time and started before the connection span. That query now starts where the connect ends.
+
+The first query on each connection now shows a shorter duration than Laravel itself reports, which is intended. The `QueryRecorder` constructor gained a `Recorders` parameter, so subclasses that call `parent::__construct()` need an update.
+
+Thanks @rubenvanassche.
+
+### Keep the recorded data of a failed job for its report (#84)
+
+In a queue worker, the subtask of a failed job ended before Laravel reported its exception. That reset the recorders, so the report lost the context, queries and glows recorded during the job (#80). They now stay for the report and are reset when the next job starts.
+
+The report of a failed job now also contains the queue queries Laravel runs while failing the job.
+
+Thanks @rubenvanassche.
+
+### Stop unserializing traced jobs to read their properties (#90)
+
+To read a job's properties for its span, the recorder unserialized every traced job. A job using `SerializesModels` therefore ran its restore queries twice, and the first copy ended up under the wrong span or without a parent. The job span now only reads the queue payload. The properties, chain, delay and after commit setting are read only when the job fails, and end up in its error report.
+
+Successful jobs no longer carry `laravel.job.properties`, `laravel.job.chain.*`, `laravel.job.delay` and `laravel.job.after_commit` on their span, and on Laravel 10 and 11 they also lose `laravel.job.batch_id`. `LaravelQueuedJobAttributesProvider` is renamed to `LaravelJobPayloadAttributesProvider`, and `LaravelJobAttributesProvider` to `LaravelJobCommandAttributesProvider`.
+
+Thanks @rubenvanassche.
+
+### Record job timeouts and interruptions in the `JobRecorder` (#68)
+
+A job that timed out simply stopped in the trace, because nothing ended its span. The span now ends with an error status, with `laravel.job.timed_out` and the exceeded `laravel.job.timeout` (Laravel 13), and the trace is sent before the worker dies.
+
+On Laravel 13.31 and up, a job implementing `Interruptible` that receives a signal gets a `Job interrupted` span event with `laravel.job.signal`, so a job stopped by a deploy can be told apart from one that hung.
+
+Thanks @rubenvanassche.
+
+### End a leftover subtask before the worker reserves the next job (#78)
+
+When a job ran out of tries and deleting it from the queue threw (Redis refusing writes, for example), the job's subtask never ended. From then on every report was queued instead of sent, and the worker kept growing until it hit its memory limit (#69). The recorder now ends a leftover subtask right before the worker reserves the next job, which sends the broken job's trace and the queued reports.
+
+Thanks @rubenvanassche.
+
+### Record failed cache writes and forgets (#66)
+
+A cache store that silently refused writes was invisible. Failed writes and failed forgets are now recorded (Laravel 11 and up), filtered by the same ignored key patterns as successful ones.
+
+Thanks @rubenvanassche.
+
+### Record cache flushes and cache tags (#67)
+
+Flushing a cache was not recorded. Flushes and failed flushes now are (Laravel 12 and up), and they are collected by default. Every cache event now also carries its tags, so a tagged key or a `Cache::tags(['users'])->flush()` shows its tags in Flare.
+
+Thanks @rubenvanassche.
+
+### Limit the views kept for error reports by default (#75)
+
+Every recorder except views had a default `max_items_with_errors`, so a request or job that rendered many views carried all of them into its error report. Views now default to 100 as well.
+
+Thanks @rubenvanassche.
+
+### Send the `php_notification` span type for notification spans (#88)
+
+Notification spans sent `notification.sending` as their span type. They now send `php_notification`, the type Flare knows. Only apps that register the `NotificationRecorder` themselves send these spans.
+
+Thanks @rubenvanassche.
+
+### Continue the incoming `traceparent` of Octane requests (#85)
+
+Under Octane, an incoming `traceparent` header was ignored, so requests from another traced service started a new trace instead of joining the caller's (#81). Octane requests now continue it, and follow the upstream sampling flag like PHP FPM requests already did. `trust_upstream_sampling` applies to them too.
+
+Thanks @rubenvanassche.
+
+### End the subtask of a Swoole task when it finishes (#86)
+
+Under Octane on Swoole, a task's subtask only ended when a tick happened to land on the same worker. Until then, every next task on that worker joined the open trace, and with ticks off nothing was sent until the worker stopped (#81). The subtask now ends when the task finishes or throws.
+
+Thanks @rubenvanassche.
+
+### Skip the request lifecycle when using subtasks (#87)
+
+Under Octane, every request added another terminating callback to the worker's base application, so the list kept growing until the worker restarted (#81). The request lifecycle callbacks did nothing when subtasks are used, so they are no longer registered in that case.
+
+Thanks @rubenvanassche.
+
+### What's Changed
+
+* Record failed cache writes and forgets by @rubenvanassche in https://github.com/spatie/laravel-flare/pull/66
+* Record cache flushes and cache tags by @rubenvanassche in https://github.com/spatie/laravel-flare/pull/67
+* Record job timeouts and interruptions in the JobRecorder by @rubenvanassche in https://github.com/spatie/laravel-flare/pull/68
+* Trace lazy database connections by @AlexVanderbist in https://github.com/spatie/laravel-flare/pull/73
+* Limit the views kept for error reports by default by @rubenvanassche in https://github.com/spatie/laravel-flare/pull/75
+* Censor the session and remember me cookies by @rubenvanassche in https://github.com/spatie/laravel-flare/pull/76
+* End a leftover subtask before the worker reserves the next job by @rubenvanassche in https://github.com/spatie/laravel-flare/pull/78
+* Censor body fields inside Livewire snapshots and updates by @rubenvanassche in https://github.com/spatie/laravel-flare/pull/79
+* Fix CI: Laravel 10/11 advisories, flare-client-php 3.7 and PHPStan 2.4 by @rubenvanassche in https://github.com/spatie/laravel-flare/pull/82
+* Add a config key to stop trusting the upstream sampling decision by @rubenvanassche in https://github.com/spatie/laravel-flare/pull/83
+* Keep the recorded data of a failed job for its report by @rubenvanassche in https://github.com/spatie/laravel-flare/pull/84
+* Continue the incoming traceparent of Octane requests by @rubenvanassche in https://github.com/spatie/laravel-flare/pull/85
+* End the subtask of a Swoole task when it finishes by @rubenvanassche in https://github.com/spatie/laravel-flare/pull/86
+* Skip the request lifecycle when using subtasks by @rubenvanassche in https://github.com/spatie/laravel-flare/pull/87
+* Send the php_notification span type for notification spans by @rubenvanassche in https://github.com/spatie/laravel-flare/pull/88
+* Exclude the lazy connect time from the query that opened it by @rubenvanassche in https://github.com/spatie/laravel-flare/pull/89
+* Stop unserializing traced jobs to read their properties by @rubenvanassche in https://github.com/spatie/laravel-flare/pull/90
+* Keep the job span open when a job reports a caught exception by @rubenvanassche in https://github.com/spatie/laravel-flare/pull/91
+
+**Full Changelog**: https://github.com/spatie/laravel-flare/compare/3.6.1...3.7.0
+
 ## 3.6.1 - 2026-09-09
 
 ### What's Changed
