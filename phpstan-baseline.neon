@@ -1,12 +1,6 @@
 parameters:
 	ignoreErrors:
 		-
-			message: '#^Binary operation "\*" between float\|int\|string and 1000000000 results in an error\.$#'
-			identifier: binaryOp.invalid
-			count: 1
-			path: src/AttributesProviders/LaravelJobAttributesProvider.php
-
-		-
 			message: '#^Dead catch \- Throwable is never thrown in the try block\.$#'
 			identifier: catch.neverThrown
 			count: 3

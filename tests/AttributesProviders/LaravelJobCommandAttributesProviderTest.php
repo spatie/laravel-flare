@@ -1,19 +1,20 @@
 <?php
 
-use Carbon\CarbonImmutable;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Queue\CallQueuedClosure;
 use Illuminate\Queue\Jobs\RedisJob;
 use Illuminate\Queue\RedisQueue;
 use Illuminate\Queue\SyncQueue;
+use Illuminate\Support\Facades\Schema;
 use function Livewire\invade;
 use Spatie\Backtrace\Arguments\ReduceArgumentPayloadAction;
-use Spatie\LaravelFlare\AttributesProviders\LaravelJobAttributesProvider;
+use Spatie\LaravelFlare\AttributesProviders\LaravelJobCommandAttributesProvider;
 use Spatie\LaravelFlare\Tests\stubs\Jobs\QueueableJob;
+use Spatie\LaravelFlare\Tests\stubs\Jobs\SerializesModelsJob;
+use Workbench\App\Models\Post;
 
-function jobAttributes(Job|ShouldQueue $job, ?string $connectionName = null, int $maxChainedJobReportingDepth = 3): array
+function jobCommandAttributes(Job|ShouldQueue $job, int $maxChainedJobReportingDepth = 3): array
 {
     if ($job instanceof ShouldQueue) {
         $queue = invade(new SyncQueue());
@@ -22,43 +23,17 @@ function jobAttributes(Job|ShouldQueue $job, ?string $connectionName = null, int
         $job = $queue->resolveJob($queue->createPayload($job, null, []), null);
     }
 
-    return (new LaravelJobAttributesProvider(
+    return (new LaravelJobCommandAttributesProvider(
         app(ReduceArgumentPayloadAction::class),
         $job,
-        $connectionName,
         $maxChainedJobReportingDepth,
     ))->toArray();
 }
 
-it('can provide attributes for a job', function () {
-    setupFlare();
-
-    $attributes = jobAttributes(new QueueableJob([]));
-
-    expect($attributes)
-        ->toHaveCount(6)
-        ->toHaveKey('laravel.job.name', QueueableJob::class)
-        ->toHaveKey('laravel.job.class', QueueableJob::class)
-        ->toHaveKey('laravel.job.uuid')
-        ->toHaveKey('laravel.job.queue.name', 'sync')
-        ->toHaveKey('laravel.job.queue.connection_name', null)
-        ->toHaveKey('laravel.job.properties');
-});
-
-it('can set the connection name from the outside', function () {
-    setupFlare();
-
-    $attributes = jobAttributes(new QueueableJob([]), 'sync');
-
-    expect($attributes)
-        ->toHaveCount(6)
-        ->toHaveKey('laravel.job.queue.connection_name', 'sync');
-});
-
 it('can provide attributes for a job with properties', function () {
     setupFlare();
 
-    $attributes = jobAttributes(new QueueableJob([
+    $attributes = jobCommandAttributes(new QueueableJob([
         'int' => 42,
         'boolean' => true,
     ]));
@@ -72,7 +47,7 @@ it('can provide attributes for a job with properties', function () {
 it('can provide attributes for a job with properties which values will be reduced', function () {
     setupFlare();
 
-    $attributes = jobAttributes(new QueueableJob([
+    $attributes = jobCommandAttributes(new QueueableJob([
         'object' => new stdClass(),
     ]));
 
@@ -80,42 +55,10 @@ it('can provide attributes for a job with properties which values will be reduce
         ->toHaveKey('object', 'object (stdClass)');
 });
 
-it('can parse job properties set by the user', function () {
-    setupFlare();
-
-    $date = CarbonImmutable::create(2020, 05, 16, 12, 0, 0);
-
-    $job = new QueueableJob(
-        property: [],
-        retryUntilValue: $date,
-        tries: 5,
-        maxExceptions: 10,
-        timeout: 120
-    );
-
-    $attributes = jobAttributes($job);
-
-    expect($attributes['laravel.job.max_tries'])->toEqual(5);
-    expect($attributes['laravel.job.max_exceptions'])->toEqual(10);
-    expect($attributes['laravel.job.timeout'])->toEqual(120);
-    expect($attributes['laravel.job.retry_until'])->toEqual(1589630400000000000);
-});
-
-it('can record a closure job', function () {
-    setupFlare();
-
-    $attributes = jobAttributes(CallQueuedClosure::create(function () {
-        return 'Hello, World!';
-    }));
-
-    expect($attributes['laravel.job.class'])->toEqual(CallQueuedClosure::class);
-    expect($attributes['laravel.job.name'])->toEqual('Closure (LaravelJobAttributesProviderTest.php:'.(__LINE__ - 5).')');
-});
-
 it('can provide attributes for chained jobs', function () {
     setupFlare();
 
-    $attributes = jobAttributes(
+    $attributes = jobCommandAttributes(
         (new QueueableJob(['level-one']))->chain([
             new QueueableJob(['level-two-a']),
             (new QueueableJob(['level-two-b']))->chain([
@@ -158,7 +101,7 @@ it('can provide attributes for chained jobs', function () {
 it('can restrict the chain depth', function () {
     setupFlare();
 
-    $attributes = jobAttributes(
+    $attributes = jobCommandAttributes(
         (new QueueableJob(['level-one']))->chain([
             (new QueueableJob(['level-two-b']))->chain([
                 (new QueueableJob(['level-three'])),
@@ -176,7 +119,7 @@ it('can restrict the chain depth', function () {
 it('can disable including the chain', function () {
     setupFlare();
 
-    $attributes = jobAttributes(
+    $attributes = jobCommandAttributes(
         (new QueueableJob(['level-one']))->chain([
             (new QueueableJob(['level-two-b']))->chain([
                 (new QueueableJob(['level-three'])),
@@ -186,6 +129,26 @@ it('can disable including the chain', function () {
     );
 
     expect($attributes)->not()->toHaveKey('laravel.job.chain.jobs');
+});
+
+it('reads the models of a job', function () {
+    config()->set('database.default', 'testing');
+    config()->set('database.connections.testing', [
+        'driver' => 'sqlite',
+        'database' => ':memory:',
+    ]);
+
+    Schema::create('posts', function ($table) {
+        $table->id();
+        $table->string('name');
+        $table->timestamps();
+    });
+
+    setupFlare();
+
+    $attributes = jobCommandAttributes(new SerializesModelsJob(Post::create(['name' => 'Flare'])));
+
+    expect($attributes['laravel.job.properties'])->toBe(['subject' => 'id:1']);
 });
 
 it('can handle a job with an unserializeable payload', function () {
@@ -204,8 +167,5 @@ it('can handle a job with an unserializeable payload', function () {
         'default'
     );
 
-    $attributes = jobAttributes($job);
-
-    expect($attributes['laravel.job.queue.connection_name'])->toEqual('redis');
-    expect($attributes['laravel.job.queue.name'])->toEqual('default');
+    expect(jobCommandAttributes($job))->toBe([]);
 });

@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobInterrupted;
@@ -8,6 +9,7 @@ use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\JobTimedOut;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Queue\Jobs\SyncJob;
+use Illuminate\Redis\Events\CommandExecuted;
 use Spatie\FlareClient\Enums\LifecycleStage;
 use Spatie\FlareClient\Enums\SpanEventType;
 use Spatie\FlareClient\Enums\SpanStatusCode;
@@ -21,6 +23,7 @@ use Spatie\FlareClient\Tests\Shared\FakeApi;
 use Spatie\FlareClient\Tests\Shared\FakeIds;
 use Spatie\LaravelFlare\Recorders\JobRecorder\JobRecorder;
 use Spatie\LaravelFlare\Sampling\SamplingRule;
+use Spatie\LaravelFlare\Tests\stubs\Jobs\SerializesModelsJob;
 
 it('can trace jobs executions', function () {
     $flare = setupFlare(alwaysSampleTraces: true);
@@ -45,7 +48,6 @@ it('can trace jobs executions', function () {
         ->expectAttribute('laravel.job.queue.connection_name', 'sync')
         ->expectAttribute('laravel.job.queue.name', 'sync')
         ->expectAttribute('laravel.job.success', true)
-        ->expectAttribute('laravel.job.delete_when_missing_models', true)
         ->expectHasAttribute('flare.peak_memory_usage')
         ->expectSpanEventCount(0);
 });
@@ -320,11 +322,85 @@ it('resets the recorders kept by a failed job before the worker reserves the nex
     FakeApi::lastReport()->expectMissingAttribute('context.custom');
 });
 
-function fakeSyncJob(): Job
+it('keeps the job span as parent of spans recorded after the job reported a handled exception', function (?string $traceparent) {
+    setupFlare(
+        fn (FlareConfig $config) => $config->collectRedisCommands(),
+        alwaysSampleTraces: true,
+        isUsingSubtasks: true,
+    );
+
+    $job = fakeSyncJob($traceparent);
+
+    $recorder = app(JobRecorder::class);
+    $recorder->recordProcessing(new JobProcessing('redis', $job));
+
+    report(new Exception('Handled'));
+
+    event(new CommandExecuted('zrem', ['queues:default:reserved', 'payload'], 0.9, new class () {
+        public function getName(): string
+        {
+            return 'default';
+        }
+    }));
+
+    $recorder->recordProcessed(new JobProcessed('redis', $job));
+
+    $trace = FakeApi::lastTrace();
+
+    $jobSpan = $trace->expectSpan(SpanType::Job);
+
+    $trace->expectSpan(SpanType::RedisCommand)->expectParentId($jobSpan);
+})->with([
+    'job starts its own trace' => [null],
+    'job continues the trace of a request' => ['00-1234567890abcdef1234567890abcdef-fedcba9876543210-01'],
+]);
+
+it('does not unserialize a traced job', function () {
+    $job = serializesModelsSyncJob();
+
+    setupFlare(alwaysSampleTraces: true, isUsingSubtasks: true);
+
+    $recorder = app(JobRecorder::class);
+    $recorder->recordProcessing(new JobProcessing('redis', $job));
+    $recorder->recordProcessed(new JobProcessed('redis', $job));
+
+    FakeApi::lastTrace()
+        ->expectSpanCount(1)
+        ->expectSpan(SpanType::Job)
+        ->expectAttribute('laravel.job.class', SerializesModelsJob::class)
+        ->expectMissingAttribute('laravel.job.properties');
+});
+
+it('adds the properties of a failed job without tracing the queries restoring its models', function () {
+    $job = serializesModelsSyncJob();
+
+    setupFlare(alwaysSampleTraces: true, isUsingSubtasks: true);
+
+    $exception = new Exception('Failed');
+
+    $recorder = app(JobRecorder::class);
+    $recorder->recordProcessing(new JobProcessing('redis', $job));
+    $recorder->recordExceptionOccurred(new JobExceptionOccurred('redis', $job, $exception));
+
+    app(ExceptionHandler::class)->report($exception);
+
+    FakeApi::lastTrace()
+        ->expectSpanCount(1)
+        ->expectSpan(SpanType::Job)
+        ->expectAttribute('laravel.job.success', false)
+        ->expectAttribute('laravel.job.properties', ['subject' => 'id:1']);
+
+    FakeApi::lastReport()
+        ->expectEvent(SpanType::Job)
+        ->expectAttribute('laravel.job.properties', ['subject' => 'id:1']);
+});
+
+function fakeSyncJob(?string $traceparent = null): Job
 {
-    return new SyncJob(app(), json_encode([
+    return new SyncJob(app(), json_encode(array_filter([
         'displayName' => 'App\\Jobs\\SendNewsletter',
         'job' => 'Illuminate\\Queue\\CallQueuedHandler@call',
         'data' => ['commandName' => 'App\\Jobs\\SendNewsletter', 'command' => ''],
-    ]), 'redis', 'default');
+        Ids::FLARE_TRACE_PARENT => $traceparent,
+    ])), 'redis', 'default');
 }

@@ -3,7 +3,10 @@
 use Dotenv\Dotenv;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Contracts\Queue\Job;
 use Illuminate\Foundation\Configuration\Exceptions;
+use Illuminate\Queue\Jobs\SyncJob;
+use Illuminate\Support\Facades\Schema;
 use Spatie\FlareClient\Flare;
 use Spatie\FlareClient\FlareMiddleware\AddJobInformation;
 use Spatie\FlareClient\Tests\Shared\FakeApi;
@@ -13,7 +16,9 @@ use Spatie\LaravelFlare\Facades\Flare as FlareFacade;
 use Spatie\LaravelFlare\FlareConfig;
 use Spatie\LaravelFlare\FlareServiceProvider;
 use Spatie\LaravelFlare\Support\CollectsResolver;
+use Spatie\LaravelFlare\Tests\stubs\Jobs\SerializesModelsJob;
 use Spatie\LaravelFlare\Tests\TestCase;
+use Workbench\App\Models\Post;
 
 uses(TestCase::class)->beforeEach(function () {
     FakeIds::reset();
@@ -81,4 +86,27 @@ function setupFlare(
         : FlareFacade::handles();
 
     return $flare;
+}
+
+function serializesModelsSyncJob(): Job
+{
+    config()->set('database.default', 'testing');
+    config()->set('database.connections.testing', [
+        'driver' => 'sqlite',
+        'database' => ':memory:',
+    ]);
+
+    Schema::create('posts', function ($table) {
+        $table->id();
+        $table->string('name');
+        $table->timestamps();
+    });
+
+    $command = new SerializesModelsJob(Post::create(['name' => 'Flare']));
+
+    return new SyncJob(app(), json_encode([
+        'displayName' => SerializesModelsJob::class,
+        'job' => 'Illuminate\\Queue\\CallQueuedHandler@call',
+        'data' => ['commandName' => SerializesModelsJob::class, 'command' => serialize($command)],
+    ]), 'redis', 'default');
 }
