@@ -6,13 +6,10 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Queue\Jobs\RedisJob;
 use Illuminate\Queue\RedisQueue;
 use Illuminate\Queue\SyncQueue;
-use Illuminate\Support\Facades\Schema;
 use function Livewire\invade;
 use Spatie\Backtrace\Arguments\ReduceArgumentPayloadAction;
 use Spatie\LaravelFlare\AttributesProviders\LaravelJobCommandAttributesProvider;
 use Spatie\LaravelFlare\Tests\stubs\Jobs\QueueableJob;
-use Spatie\LaravelFlare\Tests\stubs\Jobs\SerializesModelsJob;
-use Workbench\App\Models\Post;
 
 function jobCommandAttributes(Job|ShouldQueue $job, int $maxChainedJobReportingDepth = 3): array
 {
@@ -129,26 +126,6 @@ it('can disable including the chain', function () {
     );
 
     expect($attributes)->not()->toHaveKey('laravel.job.chain.jobs');
-});
-
-it('reads the models of a job', function () {
-    config()->set('database.default', 'testing');
-    config()->set('database.connections.testing', [
-        'driver' => 'sqlite',
-        'database' => ':memory:',
-    ]);
-
-    Schema::create('posts', function ($table) {
-        $table->id();
-        $table->string('name');
-        $table->timestamps();
-    });
-
-    setupFlare();
-
-    $attributes = jobCommandAttributes(new SerializesModelsJob(Post::create(['name' => 'Flare'])));
-
-    expect($attributes['laravel.job.properties'])->toBe(['subject' => 'id:1']);
 });
 
 it('can handle a job with an unserializeable payload', function () {

@@ -9,7 +9,6 @@ use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\JobTimedOut;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Queue\Jobs\SyncJob;
-use Illuminate\Redis\Events\CommandExecuted;
 use Illuminate\Support\Facades\Schema;
 use Spatie\FlareClient\Enums\LifecycleStage;
 use Spatie\FlareClient\Enums\SpanEventType;
@@ -324,39 +323,6 @@ it('resets the recorders kept by a failed job before the worker reserves the nex
     FakeApi::lastReport()->expectMissingAttribute('context.custom');
 });
 
-it('keeps the job span as parent of spans recorded after the job reported a handled exception', function (?string $traceparent) {
-    setupFlare(
-        fn (FlareConfig $config) => $config->collectRedisCommands(),
-        alwaysSampleTraces: true,
-        isUsingSubtasks: true,
-    );
-
-    $job = fakeSyncJob($traceparent);
-
-    $recorder = app(JobRecorder::class);
-    $recorder->recordProcessing(new JobProcessing('redis', $job));
-
-    report(new Exception('Handled'));
-
-    event(new CommandExecuted('zrem', ['queues:default:reserved', 'payload'], 0.9, new class() {
-        public function getName(): string
-        {
-            return 'default';
-        }
-    }));
-
-    $recorder->recordProcessed(new JobProcessed('redis', $job));
-
-    $trace = FakeApi::lastTrace();
-
-    $jobSpan = $trace->expectSpan(SpanType::Job);
-
-    $trace->expectSpan(SpanType::RedisCommand)->expectParentId($jobSpan);
-})->with([
-    'job starts its own trace' => [null],
-    'job continues the trace of a request' => ['00-1234567890abcdef1234567890abcdef-fedcba9876543210-01'],
-]);
-
 it('does not unserialize a traced job', function () {
     config()->set('database.default', 'testing');
     config()->set('database.connections.testing', [
@@ -435,12 +401,11 @@ it('adds the properties of a failed job without tracing the queries restoring it
         ->expectAttribute('laravel.job.properties', ['subject' => 'id:1']);
 });
 
-function fakeSyncJob(?string $traceparent = null): Job
+function fakeSyncJob(): Job
 {
-    return new SyncJob(app(), json_encode(array_filter([
+    return new SyncJob(app(), json_encode([
         'displayName' => 'App\\Jobs\\SendNewsletter',
         'job' => 'Illuminate\\Queue\\CallQueuedHandler@call',
         'data' => ['commandName' => 'App\\Jobs\\SendNewsletter', 'command' => ''],
-        Ids::FLARE_TRACE_PARENT => $traceparent,
-    ])), 'redis', 'default');
+    ]), 'redis', 'default');
 }

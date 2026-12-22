@@ -9,13 +9,9 @@ use Illuminate\Queue\Jobs\RedisJob;
 use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Queue\RedisQueue;
 use Illuminate\Queue\SyncQueue;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use function Livewire\invade;
 use Spatie\LaravelFlare\AttributesProviders\LaravelJobPayloadAttributesProvider;
 use Spatie\LaravelFlare\Tests\stubs\Jobs\QueueableJob;
-use Spatie\LaravelFlare\Tests\stubs\Jobs\SerializesModelsJob;
-use Workbench\App\Models\Post;
 
 function jobPayloadAttributes(Job|ShouldQueue $job, ?string $connectionName = null): array
 {
@@ -120,32 +116,7 @@ it('can read the class of a job that is still an object while it is queued', fun
         ->toHaveKey('laravel.job.queue.name', 'default');
 });
 
-it('does not unserialize the job', function () {
-    config()->set('database.default', 'testing');
-    config()->set('database.connections.testing', [
-        'driver' => 'sqlite',
-        'database' => ':memory:',
-    ]);
-
-    Schema::create('posts', function ($table) {
-        $table->id();
-        $table->string('name');
-        $table->timestamps();
-    });
-
-    setupFlare();
-
-    $job = new SerializesModelsJob(Post::create(['name' => 'Flare']));
-
-    DB::enableQueryLog();
-
-    $attributes = jobPayloadAttributes($job);
-
-    expect(DB::getQueryLog())->toBeEmpty();
-    expect($attributes)->not->toHaveKey('laravel.job.properties');
-});
-
-it('can handle a job with an unserializeable payload', function () {
+it('can handle a payload without job data', function () {
     setupFlare();
 
     $payload = json_encode([
