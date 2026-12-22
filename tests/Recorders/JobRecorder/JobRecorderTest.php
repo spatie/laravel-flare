@@ -99,6 +99,39 @@ it('can trace and at the same time report job exceptions', function () {
     FakeApi::lastReport()->expectTrackingUuid('fake-uuid');
 });
 
+it('keeps the job span open when the job catches an exception and reports it', function () {
+    $flare = setupFlare(alwaysSampleTraces: true, isUsingSubtasks: true);
+
+    $job = fakeSyncJob();
+
+    $recorder = app(JobRecorder::class);
+    $jobSpan = $recorder->recordProcessing(new JobProcessing('redis', $job));
+
+    try {
+        throw new Exception('Caught by the job');
+    } catch (Exception $exception) {
+        report($exception);
+    }
+
+    expect($jobSpan->end)->toBeNull();
+    expect($flare->tracer->currentSpan())->toBe($jobSpan);
+
+    $nextSpan = $flare->tracer->startSpan('Remove the job from the reserved queue');
+    $flare->tracer->endSpan($nextSpan);
+
+    $recorder->recordProcessed(new JobProcessed('redis', $job));
+
+    FakeApi::lastReport()->expectHandled(true);
+
+    $trace = FakeApi::lastTrace()->expectSpanCount(2);
+
+    $trace->expectSpan(1)
+        ->expectName('Remove the job from the reserved queue')
+        ->expectParentId($jobSpan);
+
+    expect($jobSpan->status?->code)->not->toBe(SpanStatusCode::Error);
+});
+
 it('lets a queue sampling rule decide per job instead of inheriting the dispatcher decision', function (BaseSamplingRule $rule) {
     FakeIds::setup()->nextTraceId('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
 
